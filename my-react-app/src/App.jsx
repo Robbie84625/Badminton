@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import './App.css';
 import { pickFourPlayers, generateUpcomingMatch } from './utils/matchmaker';
 import { createEmptyState, subscribeToRoom, commitStateChange } from './services/firebaseService';
@@ -9,22 +9,24 @@ function App() {
   const [state, setState] = useState(createEmptyState());
   const [isSynced, setIsSynced] = useState(false);
 
-  const [isRosterExpanded, setIsRosterExpanded] = useState(true);
-  const [rosterText, setRosterText] = useState('');
+  const [showAddBox, setShowAddBox] = useState(false);
+  const [batchAddText, setBatchAddText] = useState('');
+
+  const [editingPlayerId, setEditingPlayerId] = useState(null);
+  const [editingName, setEditingName] = useState('');
 
   const [showSwapModal, setShowSwapModal] = useState(false);
   const [swapOutId, setSwapOutId] = useState('');
   const [swapInId, setSwapInId] = useState('');
   const [showEndModal, setShowEndModal] = useState(false);
 
+  const editInputRef = useRef(null);
+  const batchTextareaRef = useRef(null);
+
   useEffect(() => {
     const unsubscribe = subscribeToRoom(roomId, (newData) => {
       setState(newData);
       setIsSynced(true);
-
-      if (newData.isRosterLocked && newData.players && newData.players.length > 0) {
-        setRosterText(newData.players.map(p => p.name).join('\n'));
-      }
     });
     return () => unsubscribe();
   }, [roomId]);
@@ -33,57 +35,123 @@ function App() {
   const activePlayers = players.filter(p => p.status === 'active');
   const getName = (id) => (players.find(p => p.id === id) || {}).name || '未知';
 
-  const handleRosterButtonClick = () => {
-    if (state.isRosterLocked) {
-      commitStateChange(roomId, (remoteState) => {
-        remoteState.isRosterLocked = false;
-        return remoteState;
-      });
-    } else {
-      const lines = rosterText
-        .split('\n')
-        .map(s => s.trim())
-        .filter(s => s.length > 0);
+  const openBatchAddBox = () => {
+    setShowAddBox(true);
+    setTimeout(() => {
+      batchTextareaRef.current?.focus();
+    }, 50);
+  };
 
-      commitStateChange(roomId, (remoteState) => {
-        const existingPlayers = remoteState.players || [];
-        const newPlayers = lines.map(name => {
-          const exist = existingPlayers.find(p => p.name === name);
-          if (exist) return exist;
-          return {
+  const handleBatchAddPlayers = () => {
+    const lines = batchAddText
+      .split('\n')
+      .map(s => s.trim())
+      .filter(s => s.length > 0);
+
+    if (lines.length === 0) {
+      alert('請至少輸入一位球員名字！');
+      return;
+    }
+
+    const uniqueNewNames = [...new Set(lines)];
+    let duplicateNames = [];
+
+    commitStateChange(roomId, (remoteState) => {
+      const existingPlayers = remoteState.players || [];
+      const existingNameSet = new Set(existingPlayers.map(p => p.name));
+
+      const toAdd = [];
+      for (const name of uniqueNewNames) {
+        if (existingNameSet.has(name)) {
+          duplicateNames.push(name);
+        } else {
+          toAdd.push({
             id: '_' + Math.random().toString(36).substr(2, 9),
-            name: name,
+            name,
             status: 'active',
             played: 0,
             consecutivePlay: 0,
             consecutiveRest: 0
-          };
-        });
-
-        remoteState.players = newPlayers;
-        remoteState.isRosterLocked = true;
-
-        if (remoteState.currentMatch) {
-          remoteState.upcomingMatch = generateUpcomingMatch(
-            remoteState.currentMatch,
-            remoteState.players,
-            remoteState.history
-          );
+          });
         }
-        return remoteState;
-      });
-    }
+      }
+
+      if (toAdd.length === 0) {
+        return `⚠️ 輸入的球員（${duplicateNames.join('、')}）皆已在名冊中，未重複新增！`;
+      }
+
+      remoteState.players = [...existingPlayers, ...toAdd];
+      remoteState.isRosterLocked = true;
+
+      if (remoteState.currentMatch) {
+        remoteState.upcomingMatch = generateUpcomingMatch(
+          remoteState.currentMatch,
+          remoteState.players,
+          remoteState.history
+        );
+      }
+
+      return remoteState;
+    }, () => {
+      setBatchAddText('');
+      setShowAddBox(false);
+      if (duplicateNames.length > 0) {
+        alert(`已新增其餘球員！以下名字因已存在名冊中已自動略過：${duplicateNames.join('、')}`);
+      }
+    });
   };
 
-  const updatePlayerName = (id, newName) => {
-    const trimmed = newName.trim();
-    if (!trimmed) return;
+  const startEditingPlayer = (player) => {
+    setEditingPlayerId(player.id);
+    setEditingName(player.name);
+    setTimeout(() => {
+      editInputRef.current?.focus();
+      editInputRef.current?.select();
+    }, 30);
+  };
+
+  const cancelEditingPlayer = () => {
+    setEditingPlayerId(null);
+    setEditingName('');
+  };
+
+  const confirmUpdatePlayerName = (id) => {
+    const trimmed = editingName.trim();
+    const currentPlayer = players.find(x => x.id === id);
+
+    if (!trimmed) {
+      alert('球員名稱不能為空白！');
+      editInputRef.current?.focus();
+      return;
+    }
+
+    if (currentPlayer && currentPlayer.name === trimmed) {
+      setEditingPlayerId(null);
+      setEditingName('');
+      return;
+    }
 
     commitStateChange(roomId, (remoteState) => {
       const p = remoteState.players.find(x => x.id === id);
-      if (!p || p.name === trimmed) return null;
+      if (!p) return null;
+
+      if (remoteState.players.some(x => x.id !== id && x.name === trimmed)) {
+        return `⚠️ 名冊中已經有「${trimmed}」了，請使用不同的名字區分！`;
+      }
+
       p.name = trimmed;
+
+      if (remoteState.history) {
+        remoteState.history = remoteState.history.map(h => ({
+          ...h,
+          teamANames: (h.teamAIds || []).map(pid => (remoteState.players.find(x => x.id === pid) || {}).name || '未知'),
+          teamBNames: (h.teamBIds || []).map(pid => (remoteState.players.find(x => x.id === pid) || {}).name || '未知')
+        }));
+      }
       return remoteState;
+    }, () => {
+      setEditingPlayerId(null);
+      setEditingName('');
     });
   };
 
@@ -102,19 +170,16 @@ function App() {
         let { teamA, teamB } = remoteState.currentMatch;
         const currentIds = [...teamA, ...teamB];
 
-        // 若被切換成「不在場」的人剛好正在場上打球，立即自動替換
         if (newStatus === 'absent' && currentIds.includes(id)) {
           const remoteActive = remoteState.players.filter(x => x.status === 'active');
 
           if (remoteActive.length < 4) {
-            // 在場人數不足 4 人，清空場上比賽並暫停排賽
             remoteState.currentMatch = null;
             remoteState.upcomingMatch = null;
             postAlert = `⚠️ 「${p.name}」已設為不在場，目前在場人數不足 4 人，已暫停本場比賽！`;
             return remoteState;
           }
 
-          // 從「在場且目前沒在場上打球」的球員中，挑一位最適合的候補（優先挑連休最久的，同分隨機）
           const benchPlayers = remoteActive
             .filter(x => !currentIds.includes(x.id))
             .sort((a, b) => ((b.consecutiveRest || 0) - (a.consecutiveRest || 0)) || (Math.random() - 0.5));
@@ -128,7 +193,6 @@ function App() {
           }
         }
 
-        // 重新計算下一場預排陣容
         remoteState.upcomingMatch = generateUpcomingMatch(
           remoteState.currentMatch,
           remoteState.players,
@@ -143,19 +207,10 @@ function App() {
   };
 
   const handleFinishAndNext = () => {
-    if (!state.isRosterLocked) {
-      alert('⚠️ 名單尚在編輯中，請先點擊「儲存名冊」鎖定後再進行排賽！');
-      setIsRosterExpanded(true);
-      return;
-    }
-
     const wasPlayingLocally = Boolean(state.currentMatch);
     let postMessage = null;
 
     commitStateChange(roomId, (remoteState) => {
-      if (!remoteState.isRosterLocked) {
-        return '⚠️ 名單剛剛被其他管理員解鎖編輯中，請先確認並「儲存名冊」後再排賽！';
-      }
       if (wasPlayingLocally && !remoteState.currentMatch) {
         return '⚠️ 賽況剛剛已被其他管理員清空重置，本次「下一場」操作已自動取消！';
       }
@@ -165,7 +220,7 @@ function App() {
 
       if (!remoteState.currentMatch) {
         if (remoteActive.length < 4) {
-          return '在場人數不足 4 人，無法安排雙打比賽！';
+          return '在場人數不足 4 人，請先點擊下方「+ 新增球員」加入至少 4 位在場球員！';
         }
         const firstMatch = pickFourPlayers(remoteActive, remoteState.history);
         remoteState.currentMatch = { ...firstMatch, matchNumber: 1 };
@@ -293,24 +348,19 @@ function App() {
   };
 
   const openEndSessionModal = () => {
-    if (!state.isRosterLocked) {
-      alert('⚠️ 名單尚在編輯中，請先點擊「儲存名冊」鎖定後，再進行清空結算！');
-      setIsRosterExpanded(true);
-      return;
-    }
     setShowEndModal(true);
   };
 
   const executeEndAllMatches = () => {
     commitStateChange(roomId, (remoteState) => {
-      if (!remoteState.isRosterLocked) {
-        return '⚠️ 名單剛剛被其他管理員解鎖編輯中，已取消清空操作！';
-      }
       const empty = createEmptyState();
       empty.version = remoteState.version;
       return empty;
     }, () => {
-      setRosterText('');
+      setBatchAddText('');
+      setShowAddBox(false);
+      setEditingPlayerId(null);
+      setEditingName('');
       setShowEndModal(false);
     });
   };
@@ -459,84 +509,34 @@ function App() {
           </div>
         </section>
 
-        <section className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
-          <div className="flex justify-between items-center mb-3">
-            <div>
-              <h2 className="font-bold text-gray-800 text-base">球員名冊與出勤管理</h2>
-              <p className="text-xs text-gray-400">表格名稱可直接編輯改名，失焦或按 Enter 儲存</p>
-            </div>
-            <button
-              onClick={() => setIsRosterExpanded(!isRosterExpanded)}
-              className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 px-3 py-1.5 rounded-lg font-medium transition flex items-center space-x-1"
-            >
-              <i className={`fa-solid ${isRosterExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}`}></i>
-              <span>{isRosterExpanded ? '收合批次輸入框' : '展開批次輸入框'}</span>
-            </button>
+        <section className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-5">
+          <div className="mb-3">
+            <h2 className="font-bold text-gray-800 text-base">球員名冊與出勤管理</h2>
+            <p className="text-xs text-gray-400">點擊左側鉛筆圖示可修改名字；點擊下方「+ 新增球員」可批次加入新成員</p>
           </div>
-
-          {isRosterExpanded && (
-            <div className="mb-4 p-3 bg-gray-50 rounded-xl border border-gray-200">
-              <div className="flex justify-between items-center mb-1">
-                <label className="block text-xs font-semibold text-gray-500">球員名單批次編輯（一行一位）：</label>
-                <span
-                  className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
-                    state.isRosterLocked ? 'bg-gray-200 text-gray-600' : 'bg-amber-100 text-amber-700'
-                  }`}
-                >
-                  <i className={`fa-solid ${state.isRosterLocked ? 'fa-lock' : 'fa-unlock'} text-[10px] mr-1`}></i>
-                  {state.isRosterLocked ? '已鎖定' : '編輯中'}
-                </span>
-              </div>
-              <textarea
-                rows="5"
-                disabled={state.isRosterLocked}
-                value={rosterText}
-                onChange={(e) => setRosterText(e.target.value)}
-                placeholder={"請在此輸入名單，一行一人\n王小明\n李小美\n陳大華\n張志豪"}
-                className={`w-full text-sm font-medium p-2.5 border rounded-lg focus:outline-none transition ${
-                  state.isRosterLocked
-                    ? 'bg-gray-100 border-gray-300 text-gray-500 cursor-not-allowed'
-                    : 'bg-white border-green-500 ring-2 ring-green-100 text-gray-800 cursor-text'
-                }`}
-              ></textarea>
-              <div className="mt-2 flex justify-between items-center">
-                <span className="text-xs text-gray-400">
-                  {state.isRosterLocked ? '點擊右側「批次編輯名冊」以大批增減成員' : '修改完畢後請點擊「儲存名冊」'}
-                </span>
-                <button
-                  onClick={handleRosterButtonClick}
-                  className={`text-xs px-4 py-1.5 rounded-lg font-semibold shadow-sm transition flex items-center space-x-1 text-white ${
-                    state.isRosterLocked ? 'bg-gray-700 hover:bg-gray-800' : 'bg-green-600 hover:bg-green-700'
-                  }`}
-                >
-                  <i className={`fa-solid ${state.isRosterLocked ? 'fa-pen-to-square' : 'fa-check'} mr-1`}></i>
-                  <span>{state.isRosterLocked ? '批次編輯名冊' : '儲存名冊'}</span>
-                </button>
-              </div>
-            </div>
-          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="text-xs text-gray-400 border-b border-gray-100 pb-2">
-                  <th className="py-2 font-medium w-1/3">球員名稱 (點擊改名)</th>
-                  <th className="py-2 font-medium text-center">已出賽</th>
-                  <th className="py-2 font-medium text-center">連打</th>
-                  <th className="py-2 font-medium text-center">連休</th>
-                  <th className="py-2 font-medium text-right">出勤狀態</th>
+                  <th className="py-2 font-medium pl-1">球員名稱</th>
+                  <th className="py-2 font-medium text-center px-1">已出賽</th>
+                  <th className="py-2 font-medium text-center px-1">連打</th>
+                  <th className="py-2 font-medium text-center px-1">連休</th>
+                  <th className="py-2 font-medium text-right pr-1">出勤狀態</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {players.length === 0 ? (
                   <tr>
                     <td colSpan="5" className="py-6 text-center text-gray-400 text-xs">
-                      尚無球員，請在上方輸入框輸入名單（一行一人），點擊「儲存名冊」即可建立。
+                      尚無球員，請點擊下方「+ 新增球員」批次輸入今日名單。
                     </td>
                   </tr>
                 ) : (
                   players.map((p) => {
                     const isActive = p.status === 'active';
+                    const isEditing = editingPlayerId === p.id;
 
                     let realPlayed = 0;
                     let realCPlay = 0;
@@ -565,19 +565,53 @@ function App() {
                     return (
                       <tr key={p.id} className="hover:bg-gray-50 transition">
                         <td className="py-2">
-                          <input
-                            type="text"
-                            defaultValue={p.name}
-                            key={`${p.id}-${p.name}`}
-                            onBlur={(e) => updatePlayerName(p.id, e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') e.target.blur();
-                            }}
-                            className="w-full max-w-[150px] font-bold text-gray-800 px-2 py-1 rounded-md border border-transparent hover:border-gray-300 focus:border-green-500 focus:bg-white focus:outline-none transition bg-transparent"
-                          />
+                          {/* 手機版最佳化：淡色鉛筆放最左側垂直對齊，防止滑動誤觸名字 */}
+                          <div className="flex items-center space-x-1.5">
+                            {isEditing ? (
+                              <>
+                                <button
+                                  type="button"
+                                  title="確認改名"
+                                  onClick={() => confirmUpdatePlayerName(p.id)}
+                                  className="w-7 h-7 shrink-0 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white rounded-md transition shadow-sm flex items-center justify-center"
+                                >
+                                  <i className="fa-solid fa-check text-xs"></i>
+                                </button>
+                                <input
+                                  ref={editInputRef}
+                                  type="text"
+                                  value={editingName}
+                                  onChange={(e) => setEditingName(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      confirmUpdatePlayerName(p.id);
+                                    } else if (e.key === 'Escape') {
+                                      cancelEditingPlayer();
+                                    }
+                                  }}
+                                  className="w-24 sm:w-32 font-bold text-gray-800 px-2 py-1 rounded-md border border-green-500 bg-white ring-2 ring-green-100 focus:outline-none transition"
+                                />
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  title="修改名字"
+                                  onClick={() => startEditingPlayer(p)}
+                                  className="w-7 h-7 shrink-0 text-gray-300 hover:text-green-600 active:bg-green-50 rounded-md transition flex items-center justify-center"
+                                >
+                                  <i className="fa-solid fa-pen text-[11px]"></i>
+                                </button>
+                                <span className="font-bold text-gray-800 py-1 max-w-[96px] sm:max-w-[140px] truncate select-none">
+                                  {p.name}
+                                </span>
+                              </>
+                            )}
+                          </div>
                         </td>
-                        <td className="py-2 text-center font-bold text-green-600">{realPlayed}</td>
-                        <td className="py-2 text-center">
+                        <td className="py-2 text-center font-bold text-green-600 px-1">{realPlayed}</td>
+                        <td className="py-2 text-center px-1">
                           {realCPlay > 0 ? (
                             <span className="bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full text-xs">
                               {realCPlay}
@@ -586,7 +620,7 @@ function App() {
                             <span className="text-gray-300">0</span>
                           )}
                         </td>
-                        <td className="py-2 text-center">
+                        <td className="py-2 text-center px-1">
                           {realCRest > 0 ? (
                             <span className="bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full text-xs">
                               {realCRest}
@@ -615,6 +649,54 @@ function App() {
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className="mt-3 pt-3 border-t border-dashed border-gray-200">
+            {!showAddBox ? (
+              <button
+                type="button"
+                onClick={openBatchAddBox}
+                className="w-full py-2.5 rounded-xl border-2 border-dashed border-green-300 hover:border-green-500 hover:bg-green-50 text-green-700 text-xs font-bold flex items-center justify-center space-x-1.5 transition"
+              >
+                <i className="fa-solid fa-plus"></i>
+                <span>新增球員（批次輸入）</span>
+              </button>
+            ) : (
+              <div className="p-3 bg-gray-50 rounded-xl border border-green-200">
+                <div className="flex justify-between items-center mb-1.5">
+                  <label className="text-xs font-bold text-gray-700">批次新增球員（一行一位）：</label>
+                  <span className="text-[11px] text-gray-400">將接續加在現有名單後方</span>
+                </div>
+                <textarea
+                  ref={batchTextareaRef}
+                  rows="4"
+                  value={batchAddText}
+                  onChange={(e) => setBatchAddText(e.target.value)}
+                  placeholder={"請輸入要加入的球員名字，一行一人\n王小明\n李小美\n陳大華\n張志豪"}
+                  className="w-full text-sm font-medium p-2.5 border rounded-lg focus:outline-none transition bg-white border-green-500 ring-2 ring-green-100 text-gray-800"
+                ></textarea>
+                <div className="mt-2 flex justify-end space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAddBox(false);
+                      setBatchAddText('');
+                    }}
+                    className="px-3 py-1.5 text-xs font-semibold text-gray-600 bg-gray-200 hover:bg-gray-300 rounded-lg transition"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBatchAddPlayers}
+                    className="px-4 py-1.5 text-xs font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg shadow-sm flex items-center space-x-1 transition"
+                  >
+                    <i className="fa-solid fa-check"></i>
+                    <span>確認新增</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="mt-4 pt-3 border-t border-gray-100 flex justify-between items-center text-xs">
