@@ -908,10 +908,10 @@ function App() {
 
       {/* 替換球員彈窗（精簡直覺版） */}
       {showSwapModal && isPlaying && (
-        <div className={`fixed inset-0 bg-black z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 ${
+        <div className={`fixed inset-0 bg-black z-50 flex items-center justify-center p-4 ${
           isDark ? 'bg-opacity-70' : 'bg-opacity-40'
         }`}>
-          <div className={`border w-full max-w-sm rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl max-h-[85vh] overflow-y-auto ${
+          <div className={`border w-full max-w-sm rounded-2xl p-5 shadow-2xl max-h-[85vh] overflow-y-auto ${
             isDark ? 'bg-gray-800 border-gray-700 text-gray-100' : 'bg-white border-gray-200 text-gray-800'
           }`}>
             <div className="flex justify-between items-center mb-3 pb-3 border-b border-gray-700 border-opacity-50">
