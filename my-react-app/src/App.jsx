@@ -9,6 +9,20 @@ function App() {
   const [state, setState] = useState(createEmptyState());
   const [isSynced, setIsSynced] = useState(false);
 
+  // 主題切換狀態（預設為深色模式，並記憶於瀏覽器 localStorage）
+  const [isDark, setIsDark] = useState(() => {
+    const saved = localStorage.getItem('badminton-theme');
+    return saved !== null ? saved === 'dark' : true;
+  });
+
+  const toggleTheme = () => {
+    setIsDark(prev => {
+      const next = !prev;
+      localStorage.setItem('badminton-theme', next ? 'dark' : 'light');
+      return next;
+    });
+  };
+
   const [showAddBox, setShowAddBox] = useState(false);
   const [batchAddText, setBatchAddText] = useState('');
 
@@ -17,7 +31,6 @@ function App() {
 
   const [showSwapModal, setShowSwapModal] = useState(false);
   const [swapOutId, setSwapOutId] = useState('');
-  const [swapInId, setSwapInId] = useState('');
   const [showEndModal, setShowEndModal] = useState(false);
 
   const editInputRef = useRef(null);
@@ -285,30 +298,19 @@ function App() {
     });
   };
 
-  const openSwapModal = () => {
-    if (!state.currentMatch) return;
+  const openSwapModal = (targetPlayerId) => {
+    if (!state.currentMatch || !targetPlayerId) return;
     if (activePlayers.length <= 1) {
       alert('目前沒有其他在場球員可供替換或調整！');
       return;
     }
 
-    const currentIds = [...state.currentMatch.teamA, ...state.currentMatch.teamB];
-    const defaultOut = currentIds[0];
-    const candidates = activePlayers.filter(p => p.id !== defaultOut);
-
-    setSwapOutId(defaultOut);
-    setSwapInId(candidates[0]?.id || '');
+    setSwapOutId(targetPlayerId);
     setShowSwapModal(true);
   };
 
-  const handleSwapOutChange = (newOutId) => {
-    setSwapOutId(newOutId);
-    const candidates = activePlayers.filter(p => p.id !== newOutId);
-    setSwapInId(candidates[0]?.id || '');
-  };
-
-  const confirmSwap = () => {
-    if (!swapOutId || !swapInId || swapOutId === swapInId) return;
+  const executeDirectSwap = (targetInId) => {
+    if (!swapOutId || !targetInId || swapOutId === targetInId) return;
 
     commitStateChange(roomId, (remoteState) => {
       if (!remoteState.currentMatch) {
@@ -316,21 +318,21 @@ function App() {
       }
 
       let { teamA, teamB } = remoteState.currentMatch;
-      const isInOnCourt = teamA.includes(swapInId) || teamB.includes(swapInId);
+      const isInOnCourt = teamA.includes(targetInId) || teamB.includes(targetInId);
 
       if (isInOnCourt) {
         const swapTwoIds = arr => arr.map(id => {
-          if (id === swapOutId) return swapInId;
-          if (id === swapInId) return swapOutId;
+          if (id === swapOutId) return targetInId;
+          if (id === targetInId) return swapOutId;
           return id;
         });
         teamA = swapTwoIds(teamA);
         teamB = swapTwoIds(teamB);
       } else {
         if (teamA.includes(swapOutId)) {
-          teamA = teamA.map(id => id === swapOutId ? swapInId : id);
+          teamA = teamA.map(id => id === swapOutId ? targetInId : id);
         } else {
-          teamB = teamB.map(id => id === swapOutId ? swapInId : id);
+          teamB = teamB.map(id => id === swapOutId ? targetInId : id);
         }
       }
 
@@ -376,29 +378,58 @@ function App() {
   const restingPlayers = activePlayers.filter(p => !currentCourtIds.includes(p.id));
   const sortedHistory = [...(state.history || [])].sort((a, b) => (a.matchNumber || 0) - (b.matchNumber || 0));
 
-  const swapOutOptions = currentCourtIds.map(id => players.find(p => p.id === id)).filter(Boolean);
-  const swapInCandidates = activePlayers.filter(p => p.id !== swapOutId);
-  const benchCandidates = swapInCandidates.filter(p => !currentCourtIds.includes(p.id));
-  const courtCandidates = swapInCandidates.filter(p => currentCourtIds.includes(p.id));
+  const benchCandidates = activePlayers.filter(p => !currentCourtIds.includes(p.id));
+
+  const isSwapOutTeamA = isPlaying && state.currentMatch.teamA.includes(swapOutId);
+  const oppositeTeamIds = isPlaying
+    ? (isSwapOutTeamA ? state.currentMatch.teamB : state.currentMatch.teamA)
+    : [];
+  const courtCandidates = activePlayers.filter(p => oppositeTeamIds.includes(p.id));
 
   return (
-    <div>
-      <header className="bg-green-600 text-white shadow-md sticky top-0 z-40">
+    <div className={`min-h-screen pb-10 transition-colors duration-200 ${isDark ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-800'}`}>
+      {/* 頂部導覽列 */}
+      <header className={`sticky top-0 z-40 shadow-md transition-colors duration-200 ${isDark ? 'bg-gray-800 text-white border-b border-gray-700' : 'bg-white text-gray-800 border-b border-gray-200'}`}>
         <div className="max-w-4xl mx-auto px-4 py-3 flex justify-between items-center">
           <div className="flex items-center space-x-2">
-            <i className="fa-solid fa-feather text-xl"></i>
+            <i className={`fa-solid fa-feather text-xl ${isDark ? 'text-green-400' : 'text-green-600'}`}></i>
             <h1 className="font-bold text-lg tracking-wide">羽球對戰即時看板</h1>
           </div>
           <div className="flex items-center space-x-2">
-            <span className="text-xs bg-green-700 px-2 py-1 rounded-full border border-green-400 flex items-center space-x-1">
-              <span className="w-2 h-2 rounded-full bg-green-300"></span>
-              <span>{isSynced ? '即時同步中' : '連線中'}</span>
+            <span className={`text-xs px-2.5 py-1 rounded-full border flex items-center space-x-1.5 ${
+              isDark
+                ? 'bg-gray-900 text-green-400 border-green-500'
+                : 'bg-green-50 text-green-700 border-green-300'
+            }`}>
+              <span className={`w-2 h-2 rounded-full animate-pulse ${isDark ? 'bg-green-400' : 'bg-green-500'}`}></span>
+              <span className="hidden sm:inline">{isSynced ? '即時同步中' : '連線中'}</span>
             </span>
+
+            {/* 深色 / 淺色背景切換按鈕 */}
             <button
-              onClick={copyShareLink}
-              className="bg-green-700 hover:bg-green-800 text-xs px-2.5 py-1.5 rounded-lg flex items-center space-x-1 font-medium shadow-sm transition"
+              type="button"
+              onClick={toggleTheme}
+              title={isDark ? '切換為淺色白底模式' : '切換為深色暗黑模式'}
+              className={`text-xs px-2.5 py-1.5 rounded-lg flex items-center space-x-1 font-medium border shadow-sm transition ${
+                isDark
+                  ? 'bg-gray-700 hover:bg-gray-600 text-yellow-300 border-gray-600'
+                  : 'bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300'
+              }`}
             >
-              <i className="fa-solid fa-share-nodes"></i>
+              <i className={`fa-solid ${isDark ? 'fa-sun' : 'fa-moon'}`}></i>
+              <span>{isDark ? '白底' : '黑底'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={copyShareLink}
+              className={`text-xs px-2.5 py-1.5 rounded-lg flex items-center space-x-1 font-medium border shadow-sm transition ${
+                isDark
+                  ? 'bg-gray-700 hover:bg-gray-600 text-gray-100 border-gray-600'
+                  : 'bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300'
+              }`}
+            >
+              <i className={`fa-solid fa-share-nodes ${isDark ? 'text-blue-400' : 'text-blue-600'}`}></i>
               <span>分享</span>
             </button>
           </div>
@@ -406,89 +437,164 @@ function App() {
       </header>
 
       <main className="max-w-4xl mx-auto px-4 mt-4 space-y-5">
-        <section className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
-          <div className="bg-gray-50 border-b border-gray-200 px-4 py-3 flex justify-between items-center">
+        {/* 目前賽況卡片 */}
+        <section className={`rounded-2xl overflow-hidden transition-colors duration-200 ${
+          isDark ? 'bg-gray-800 shadow-lg border border-gray-700' : 'bg-white shadow-sm border border-gray-200'
+        }`}>
+          <div className={`px-4 py-3 flex justify-between items-center border-b ${
+            isDark ? 'bg-gray-900 bg-opacity-50 border-gray-700' : 'bg-gray-50 border-gray-200'
+          }`}>
             <div className="flex items-center space-x-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-green-500"></span>
-              <h2 className="font-bold text-gray-700 text-base">目前賽況</h2>
+              <span className={`w-2.5 h-2.5 rounded-full ${isDark ? 'bg-green-400' : 'bg-green-500'}`}></span>
+              <h2 className={`font-bold text-base ${isDark ? 'text-gray-100' : 'text-gray-700'}`}>目前賽況</h2>
               <span
-                className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-                  isPlaying ? 'bg-green-100 text-green-700 font-bold' : 'bg-gray-100 text-gray-500'
+                className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                  isPlaying
+                    ? isDark
+                      ? 'bg-green-900 text-green-300 border border-green-600 font-bold'
+                      : 'bg-green-100 text-green-700 font-bold'
+                    : isDark
+                      ? 'bg-gray-700 text-gray-400'
+                      : 'bg-gray-100 text-gray-500'
                 }`}
               >
                 {isPlaying ? `第 ${state.currentMatch.matchNumber} 場進行中` : '準備就緒'}
               </span>
             </div>
-            {isPlaying && (
-              <div className="flex space-x-2">
-                <button
-                  onClick={openSwapModal}
-                  className="text-xs bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold px-3 py-1.5 rounded-lg transition"
-                >
-                  替換球員
-                </button>
-              </div>
-            )}
           </div>
 
           <div className="p-5">
             {isPlaying ? (
               <div>
-                <div className="bg-green-800 rounded-xl p-4 text-white relative shadow-inner">
-                  <div className="grid grid-cols-2 gap-4 relative">
-                    <div className="court-net"></div>
+                {/* 賽場主視覺：電競藍 vs 輝煌金黃 */}
+                <div className={`rounded-2xl p-3.5 sm:p-4 relative border transition-colors duration-200 ${
+                  isDark ? 'bg-gray-900 text-white shadow-inner border-gray-700' : 'bg-gray-100 text-gray-800 border-gray-200'
+                }`}>
+                  <div className="grid grid-cols-2 gap-3 sm:gap-4 relative">
+                    <div className={isDark ? 'court-net' : 'court-net-sub'}></div>
 
-                    <div className="bg-green-900 bg-opacity-60 p-3 rounded-lg flex flex-col items-center justify-center min-h-24 border border-green-700">
-                      <div className="text-xs text-green-300 font-semibold mb-1">組合 A</div>
-                      <div className="text-lg md:text-xl font-black tracking-wide text-center">
-                        {`${getName(state.currentMatch.teamA[0])}  &  ${getName(state.currentMatch.teamA[1])}`}
+                    {/* 組合 A：電競藍 */}
+                    <div className={`p-2.5 sm:p-3 rounded-xl flex flex-col items-center justify-center border ${
+                      isDark ? 'bg-gray-800 border-blue-800' : 'bg-white border-blue-200 shadow-sm'
+                    }`}>
+                      <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full tracking-wider mb-2.5 ${
+                        isDark
+                          ? 'bg-blue-900 text-blue-300 border border-blue-600'
+                          : 'bg-blue-100 text-blue-700'
+                      }`}>
+                        組合 A
+                      </span>
+                      <div className="w-full space-y-2.5">
+                        {state.currentMatch.teamA.map((pid) => (
+                          <button
+                            key={pid}
+                            type="button"
+                            onClick={() => openSwapModal(pid)}
+                            className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white shadow-md border-t border-blue-400 border-b-4 border-blue-900 active:border-b-0 active:translate-y-1 flex items-center justify-between transition-all duration-100 group"
+                          >
+                            <span className="w-6 shrink-0"></span>
+                            <span className="text-base sm:text-lg font-black tracking-wide truncate text-center">
+                              {getName(pid)}
+                            </span>
+                            <span className="w-6 h-6 rounded-full bg-blue-800 group-hover:bg-blue-900 text-blue-200 flex items-center justify-center shrink-0 transition">
+                              <i className="fa-solid fa-arrows-rotate text-[11px]"></i>
+                            </span>
+                          </button>
+                        ))}
                       </div>
                     </div>
 
-                    <div className="bg-green-900 bg-opacity-60 p-3 rounded-lg flex flex-col items-center justify-center min-h-24 border border-green-700">
-                      <div className="text-xs text-green-300 font-semibold mb-1">組合 B</div>
-                      <div className="text-lg md:text-xl font-black tracking-wide text-center">
-                        {`${getName(state.currentMatch.teamB[0])}  &  ${getName(state.currentMatch.teamB[1])}`}
+                    {/* 組合 B：電競輝煌金黃 */}
+                    <div className={`p-2.5 sm:p-3 rounded-xl flex flex-col items-center justify-center border ${
+                      isDark ? 'bg-gray-800 border-yellow-700' : 'bg-white border-yellow-300 shadow-sm'
+                    }`}>
+                      <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full tracking-wider mb-2.5 ${
+                        isDark
+                          ? 'bg-yellow-900 text-yellow-300 border border-yellow-600'
+                          : 'bg-yellow-100 text-yellow-800'
+                      }`}>
+                        組合 B
+                      </span>
+                      <div className="w-full space-y-2.5">
+                        {state.currentMatch.teamB.map((pid) => (
+                          <button
+                            key={pid}
+                            type="button"
+                            onClick={() => openSwapModal(pid)}
+                            className="w-full py-2.5 px-3 rounded-xl bg-yellow-400 hover:bg-yellow-300 active:bg-yellow-500 text-gray-900 shadow-md border-t border-yellow-200 border-b-4 border-yellow-700 active:border-b-0 active:translate-y-1 flex items-center justify-between transition-all duration-100 group"
+                          >
+                            <span className="w-6 shrink-0"></span>
+                            <span className="text-base sm:text-lg font-black tracking-wide truncate text-center">
+                              {getName(pid)}
+                            </span>
+                            <span className="w-6 h-6 rounded-full bg-yellow-600 bg-opacity-30 group-hover:bg-opacity-50 text-gray-900 flex items-center justify-center shrink-0 transition">
+                              <i className="fa-solid fa-arrows-rotate text-[11px]"></i>
+                            </span>
+                          </button>
+                        ))}
                       </div>
                     </div>
                   </div>
+
+                  <div className={`mt-3 text-center text-[11px] flex items-center justify-center space-x-1 ${
+                    isDark ? 'text-gray-400' : 'text-gray-500'
+                  }`}>
+                    <i className={`fa-regular fa-hand-pointer ${isDark ? 'text-gray-300' : 'text-gray-600'}`}></i>
+                    <span>點擊球員按鈕即可替換或與對面換搭檔</span>
+                  </div>
                 </div>
 
-                <div className="mt-3 flex items-center space-x-2 text-xs text-gray-500 bg-gray-50 p-2.5 rounded-lg border border-gray-200">
-                  <i className="fa-solid fa-mug-hot text-yellow-500"></i>
-                  <span className="font-bold">本場輪休：</span>
-                  <span className="text-gray-700 font-medium">
+                {/* 本場輪休列 */}
+                <div className={`mt-3 flex items-center space-x-2 text-xs p-2.5 rounded-lg border ${
+                  isDark ? 'text-gray-400 bg-gray-900 border-gray-700' : 'text-gray-600 bg-gray-50 border-gray-200'
+                }`}>
+                  <i className={`fa-solid fa-mug-hot ${isDark ? 'text-yellow-400' : 'text-yellow-500'}`}></i>
+                  <span className={`font-bold ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>本場輪休：</span>
+                  <span className={`font-medium ${isDark ? 'text-gray-200' : 'text-gray-800'}`}>
                     {restingPlayers.length > 0 ? restingPlayers.map(p => p.name).join('、') : '無人輪休'}
                   </span>
                 </div>
               </div>
             ) : (
               <div className="py-10 text-center">
-                <i className="fa-solid fa-people-arrows text-3xl text-gray-300 mb-2"></i>
-                <p className="text-gray-500 text-sm font-medium">尚未開賽，請點擊下方按鈕開始第一場</p>
+                <i className={`fa-solid fa-people-arrows text-3xl mb-2 ${isDark ? 'text-gray-600' : 'text-gray-300'}`}></i>
+                <p className={`text-sm font-medium ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+                  尚未開賽，請點擊下方按鈕開始第一場
+                </p>
               </div>
             )}
 
+            {/* 下一場預排陣容 */}
             {state.upcomingMatch && (
-              <div className="mt-4 p-4 rounded-xl border border-blue-200 bg-blue-50/60">
+              <div className={`mt-4 p-4 rounded-xl border ${
+                isDark ? 'border-indigo-800 bg-gray-900' : 'border-blue-200 bg-blue-50 bg-opacity-60'
+              }`}>
                 <div className="flex items-center space-x-2 mb-2">
-                  <i className="fa-solid fa-forward text-blue-600 text-sm"></i>
-                  <h3 className="text-sm font-bold text-blue-900">下一場預排陣容</h3>
-                  <span className="text-[11px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">即時聯動</span>
+                  <i className={`fa-solid fa-forward text-sm ${isDark ? 'text-indigo-400' : 'text-blue-600'}`}></i>
+                  <h3 className={`text-sm font-bold ${isDark ? 'text-indigo-300' : 'text-blue-900'}`}>下一場預排陣容</h3>
+                  <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium border ${
+                    isDark
+                      ? 'bg-indigo-900 text-indigo-200 border-indigo-700'
+                      : 'bg-blue-100 text-blue-700 border-blue-200'
+                  }`}>
+                    即時聯動
+                  </span>
                 </div>
 
-                <div className="bg-white rounded-lg p-3 border border-blue-100 relative shadow-sm">
+                <div className={`rounded-lg p-3 border relative shadow-sm ${
+                  isDark ? 'bg-gray-800 border-gray-700' : 'bg-white border-blue-100'
+                }`}>
                   <div className="grid grid-cols-2 gap-4 relative">
-                    <div className="court-net-sub"></div>
+                    <div className={isDark ? 'court-net' : 'court-net-sub'}></div>
                     <div className="text-center p-2">
                       <div className="text-[11px] text-gray-400 font-semibold mb-0.5">預定 A 組</div>
-                      <div className="text-base font-bold text-gray-800">
+                      <div className={`text-base font-bold ${isDark ? 'text-gray-100' : 'text-gray-800'}`}>
                         {`${getName(state.upcomingMatch.teamA[0])}  &  ${getName(state.upcomingMatch.teamA[1])}`}
                       </div>
                     </div>
                     <div className="text-center p-2">
                       <div className="text-[11px] text-gray-400 font-semibold mb-0.5">預定 B 組</div>
-                      <div className="text-base font-bold text-gray-800">
+                      <div className={`text-base font-bold ${isDark ? 'text-gray-100' : 'text-gray-800'}`}>
                         {`${getName(state.upcomingMatch.teamB[0])}  &  ${getName(state.upcomingMatch.teamB[1])}`}
                       </div>
                     </div>
@@ -497,10 +603,13 @@ function App() {
               </div>
             )}
 
+            {/* 主行動按鈕 */}
             <button
               onClick={handleFinishAndNext}
-              className={`mt-4 w-full py-3.5 rounded-xl font-bold flex items-center justify-center space-x-2 shadow-sm transition text-white ${
-                isPlaying ? 'bg-yellow-500 hover:bg-yellow-600' : 'bg-green-600 hover:bg-green-700'
+              className={`mt-4 w-full py-3.5 rounded-xl font-bold flex items-center justify-center space-x-2 shadow-lg transition ${
+                isPlaying
+                  ? 'bg-green-500 hover:bg-green-400 text-gray-900'
+                  : 'bg-green-600 hover:bg-green-500 text-white'
               }`}
             >
               <i className={`fa-solid ${isPlaying ? 'fa-forward-step' : 'fa-play'}`}></i>
@@ -509,16 +618,19 @@ function App() {
           </div>
         </section>
 
-        <section className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-5">
+        {/* 球員名冊與出勤管理 */}
+        <section className={`rounded-2xl p-4 sm:p-5 transition-colors duration-200 ${
+          isDark ? 'bg-gray-800 shadow-lg border border-gray-700' : 'bg-white shadow-sm border border-gray-200'
+        }`}>
           <div className="mb-3">
-            <h2 className="font-bold text-gray-800 text-base">球員名冊與出勤管理</h2>
+            <h2 className={`font-bold text-base ${isDark ? 'text-gray-100' : 'text-gray-800'}`}>球員名冊與出勤管理</h2>
             <p className="text-xs text-gray-400">點擊左側鉛筆圖示可修改名字；點擊下方「+ 新增球員」可批次加入新成員</p>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="text-xs text-gray-400 border-b border-gray-100 pb-2">
+                <tr className={`text-xs text-gray-400 border-b pb-2 ${isDark ? 'border-gray-700' : 'border-gray-100'}`}>
                   <th className="py-2 font-medium pl-1">球員名稱</th>
                   <th className="py-2 font-medium text-center px-1">已出賽</th>
                   <th className="py-2 font-medium text-center px-1">連打</th>
@@ -526,10 +638,10 @@ function App() {
                   <th className="py-2 font-medium text-right pr-1">出勤狀態</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className={`divide-y ${isDark ? 'divide-gray-700' : 'divide-gray-100'}`}>
                 {players.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="py-6 text-center text-gray-400 text-xs">
+                    <td colSpan="5" className={`py-6 text-center text-xs ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>
                       尚無球員，請點擊下方「+ 新增球員」批次輸入今日名單。
                     </td>
                   </tr>
@@ -563,9 +675,8 @@ function App() {
                     }
 
                     return (
-                      <tr key={p.id} className="hover:bg-gray-50 transition">
+                      <tr key={p.id} className={`transition ${isDark ? 'hover:bg-gray-700 hover:bg-opacity-50' : 'hover:bg-gray-50'}`}>
                         <td className="py-2">
-                          {/* 手機版最佳化：淡色鉛筆放最左側垂直對齊，防止滑動誤觸名字 */}
                           <div className="flex items-center space-x-1.5">
                             {isEditing ? (
                               <>
@@ -573,7 +684,7 @@ function App() {
                                   type="button"
                                   title="確認改名"
                                   onClick={() => confirmUpdatePlayerName(p.id)}
-                                  className="w-7 h-7 shrink-0 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white rounded-md transition shadow-sm flex items-center justify-center"
+                                  className="w-7 h-7 shrink-0 bg-green-500 hover:bg-green-400 text-gray-900 rounded-md transition shadow-sm flex items-center justify-center"
                                 >
                                   <i className="fa-solid fa-check text-xs"></i>
                                 </button>
@@ -590,7 +701,9 @@ function App() {
                                       cancelEditingPlayer();
                                     }
                                   }}
-                                  className="w-24 sm:w-32 font-bold text-gray-800 px-2 py-1 rounded-md border border-green-500 bg-white ring-2 ring-green-100 focus:outline-none transition"
+                                  className={`w-24 sm:w-32 font-bold px-2 py-1 rounded-md border border-green-500 focus:outline-none transition ${
+                                    isDark ? 'text-white bg-gray-900' : 'text-gray-800 bg-white'
+                                  }`}
                                 />
                               </>
                             ) : (
@@ -599,34 +712,50 @@ function App() {
                                   type="button"
                                   title="修改名字"
                                   onClick={() => startEditingPlayer(p)}
-                                  className="w-7 h-7 shrink-0 text-gray-300 hover:text-green-600 active:bg-green-50 rounded-md transition flex items-center justify-center"
+                                  className={`w-7 h-7 shrink-0 rounded-md transition flex items-center justify-center ${
+                                    isDark
+                                      ? 'text-gray-500 hover:text-green-400 active:bg-gray-700'
+                                      : 'text-gray-300 hover:text-green-600 active:bg-green-50'
+                                  }`}
                                 >
                                   <i className="fa-solid fa-pen text-[11px]"></i>
                                 </button>
-                                <span className="font-bold text-gray-800 py-1 max-w-[96px] sm:max-w-[140px] truncate select-none">
+                                <span className={`font-bold py-1 max-w-[96px] sm:max-w-[140px] truncate select-none ${
+                                  isDark ? 'text-gray-100' : 'text-gray-800'
+                                }`}>
                                   {p.name}
                                 </span>
                               </>
                             )}
                           </div>
                         </td>
-                        <td className="py-2 text-center font-bold text-green-600 px-1">{realPlayed}</td>
+                        <td className={`py-2 text-center font-bold px-1 ${isDark ? 'text-green-400' : 'text-green-600'}`}>
+                          {realPlayed}
+                        </td>
                         <td className="py-2 text-center px-1">
                           {realCPlay > 0 ? (
-                            <span className="bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full text-xs">
+                            <span className={`font-bold px-2 py-0.5 rounded-full text-xs ${
+                              isDark
+                                ? 'bg-yellow-900 text-yellow-300 border border-yellow-600'
+                                : 'bg-yellow-100 text-yellow-800'
+                            }`}>
                               {realCPlay}
                             </span>
                           ) : (
-                            <span className="text-gray-300">0</span>
+                            <span className={isDark ? 'text-gray-600' : 'text-gray-300'}>0</span>
                           )}
                         </td>
                         <td className="py-2 text-center px-1">
                           {realCRest > 0 ? (
-                            <span className="bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full text-xs">
+                            <span className={`font-bold px-2 py-0.5 rounded-full text-xs ${
+                              isDark
+                                ? 'bg-blue-900 text-blue-300 border border-blue-600'
+                                : 'bg-blue-100 text-blue-800'
+                            }`}>
                               {realCRest}
                             </span>
                           ) : (
-                            <span className="text-gray-300">0</span>
+                            <span className={isDark ? 'text-gray-600' : 'text-gray-300'}>0</span>
                           )}
                         </td>
                         <td className="py-2 text-right">
@@ -634,9 +763,13 @@ function App() {
                             value={p.status}
                             onChange={(e) => changePlayerStatus(p.id, e.target.value)}
                             className={`text-xs font-bold px-2 py-1 rounded-lg border focus:outline-none ${
-                              isActive
-                                ? 'bg-green-50 text-green-700 border-green-200'
-                                : 'bg-gray-100 text-gray-600 border-gray-300'
+                              isDark
+                                ? isActive
+                                  ? 'bg-gray-900 text-green-400 border-green-600'
+                                  : 'bg-gray-900 text-gray-400 border-gray-600'
+                                : isActive
+                                  ? 'bg-green-50 text-green-700 border-green-200'
+                                  : 'bg-gray-100 text-gray-600 border-gray-300'
                             }`}
                           >
                             <option value="active">🟢 在場</option>
@@ -651,20 +784,29 @@ function App() {
             </table>
           </div>
 
-          <div className="mt-3 pt-3 border-t border-dashed border-gray-200">
+          {/* 批次新增球員 */}
+          <div className={`mt-3 pt-3 border-t border-dashed ${isDark ? 'border-gray-700' : 'border-gray-200'}`}>
             {!showAddBox ? (
               <button
                 type="button"
                 onClick={openBatchAddBox}
-                className="w-full py-2.5 rounded-xl border-2 border-dashed border-green-300 hover:border-green-500 hover:bg-green-50 text-green-700 text-xs font-bold flex items-center justify-center space-x-1.5 transition"
+                className={`w-full py-2.5 rounded-xl border-2 border-dashed text-xs font-bold flex items-center justify-center space-x-1.5 transition ${
+                  isDark
+                    ? 'border-gray-600 hover:border-green-500 hover:bg-gray-700 text-green-400'
+                    : 'border-green-300 hover:border-green-500 hover:bg-green-50 text-green-700'
+                }`}
               >
                 <i className="fa-solid fa-plus"></i>
                 <span>新增球員（批次輸入）</span>
               </button>
             ) : (
-              <div className="p-3 bg-gray-50 rounded-xl border border-green-200">
+              <div className={`p-3 rounded-xl border ${
+                isDark ? 'bg-gray-900 border-gray-700' : 'bg-gray-50 border-green-200'
+              }`}>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-xs font-bold text-gray-700">批次新增球員（一行一位）：</label>
+                  <label className={`text-xs font-bold ${isDark ? 'text-gray-200' : 'text-gray-700'}`}>
+                    批次新增球員（一行一位）：
+                  </label>
                   <span className="text-[11px] text-gray-400">將接續加在現有名單後方</span>
                 </div>
                 <textarea
@@ -673,7 +815,9 @@ function App() {
                   value={batchAddText}
                   onChange={(e) => setBatchAddText(e.target.value)}
                   placeholder={"請輸入要加入的球員名字，一行一人\n王小明\n李小美\n陳大華\n張志豪"}
-                  className="w-full text-sm font-medium p-2.5 border rounded-lg focus:outline-none transition bg-white border-green-500 ring-2 ring-green-100 text-gray-800"
+                  className={`w-full text-sm font-medium p-2.5 border rounded-lg focus:outline-none transition border-green-500 ${
+                    isDark ? 'bg-gray-800 text-white' : 'bg-white text-gray-800'
+                  }`}
                 ></textarea>
                 <div className="mt-2 flex justify-end space-x-2">
                   <button
@@ -682,14 +826,16 @@ function App() {
                       setShowAddBox(false);
                       setBatchAddText('');
                     }}
-                    className="px-3 py-1.5 text-xs font-semibold text-gray-600 bg-gray-200 hover:bg-gray-300 rounded-lg transition"
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                      isDark ? 'text-gray-300 bg-gray-700 hover:bg-gray-600' : 'text-gray-600 bg-gray-200 hover:bg-gray-300'
+                    }`}
                   >
                     取消
                   </button>
                   <button
                     type="button"
                     onClick={handleBatchAddPlayers}
-                    className="px-4 py-1.5 text-xs font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg shadow-sm flex items-center space-x-1 transition"
+                    className="px-4 py-1.5 text-xs font-bold text-gray-900 bg-green-500 hover:bg-green-400 rounded-lg shadow-sm flex items-center space-x-1 transition"
                   >
                     <i className="fa-solid fa-check"></i>
                     <span>確認新增</span>
@@ -699,49 +845,59 @@ function App() {
             )}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-gray-100 flex justify-between items-center text-xs">
+          <div className={`mt-4 pt-3 border-t flex justify-between items-center text-xs ${isDark ? 'border-gray-700' : 'border-gray-100'}`}>
             <span className="text-gray-400">{`在場球員: ${activePlayers.length} 人 / 總球員: ${players.length} 人`}</span>
           </div>
         </section>
 
+        {/* 清空結算按鈕 */}
         <div className="pt-1 pb-1">
           <button
             onClick={openEndSessionModal}
-            className="w-full bg-red-600 hover:bg-red-700 active:bg-red-800 text-white py-3.5 rounded-2xl font-bold flex items-center justify-center space-x-2 shadow-md transition active:scale-[0.99]"
+            className="w-full bg-red-600 hover:bg-red-500 active:bg-red-700 text-white py-3.5 rounded-2xl font-bold flex items-center justify-center space-x-2 shadow-lg transition active:scale-[0.99]"
           >
             <i className="fa-solid fa-circle-stop text-lg text-white"></i>
             <span className="text-base tracking-wide">完成所有比賽 (清空結算)</span>
           </button>
         </div>
 
-        <section className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
+        {/* 已對戰組合紀錄 */}
+        <section className={`rounded-2xl p-5 transition-colors duration-200 ${
+          isDark ? 'bg-gray-800 shadow-lg border border-gray-700' : 'bg-white shadow-sm border border-gray-200'
+        }`}>
           <div className="flex justify-between items-center mb-3">
             <div className="flex items-center space-x-2">
-              <i className="fa-solid fa-clock-rotate-left text-green-600"></i>
-              <h2 className="font-bold text-gray-800 text-base">已對戰組合紀錄</h2>
+              <i className={`fa-solid fa-clock-rotate-left ${isDark ? 'text-green-400' : 'text-green-600'}`}></i>
+              <h2 className={`font-bold text-base ${isDark ? 'text-gray-100' : 'text-gray-800'}`}>已對戰組合紀錄</h2>
             </div>
             <span className="text-xs text-gray-400">{`共 ${sortedHistory.length} 場`}</span>
           </div>
 
           <div className="space-y-2">
             {sortedHistory.length === 0 ? (
-              <div className="py-6 text-center text-gray-400 text-xs">尚無任何已完成的對戰紀錄</div>
+              <div className={`py-6 text-center text-xs ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>
+                尚無任何已完成的對戰紀錄
+              </div>
             ) : (
               sortedHistory.map((h, idx) => (
                 <div
                   key={idx}
-                  className="p-3 bg-gray-50 rounded-xl border border-gray-200 flex items-center justify-between text-xs"
+                  className={`p-3 rounded-xl border flex items-center justify-between text-xs ${
+                    isDark ? 'bg-gray-900 border-gray-700' : 'bg-gray-50 border-gray-200'
+                  }`}
                 >
                   <div className="flex items-center space-x-2">
-                    <span className="bg-gray-200 text-gray-700 font-bold px-2 py-0.5 rounded-md text-[11px]">
+                    <span className={`font-bold px-2 py-0.5 rounded-md text-[11px] ${
+                      isDark ? 'bg-gray-700 text-gray-200' : 'bg-gray-200 text-gray-700'
+                    }`}>
                       第 {h.matchNumber} 場
                     </span>
                     <span className="text-gray-400 text-[11px]">{h.time}</span>
                   </div>
-                  <div className="font-bold text-gray-800">
-                    <span className="text-green-700">{h.teamANames.join(' & ')}</span>
-                    <span className="mx-2 text-gray-400 font-normal">VS</span>
-                    <span className="text-blue-700">{h.teamBNames.join(' & ')}</span>
+                  <div className={`font-bold ${isDark ? 'text-gray-200' : 'text-gray-800'}`}>
+                    <span className={isDark ? 'text-blue-400' : 'text-blue-600'}>{h.teamANames.join(' & ')}</span>
+                    <span className={`mx-2 font-normal ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>VS</span>
+                    <span className={isDark ? 'text-yellow-400' : 'text-yellow-600'}>{h.teamBNames.join(' & ')}</span>
                   </div>
                 </div>
               ))
@@ -750,101 +906,150 @@ function App() {
         </section>
       </main>
 
+      {/* 替換球員彈窗（精簡直覺版） */}
       {showSwapModal && isPlaying && (
-        <div className="fixed inset-0 bg-black bg-opacity-40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-sm rounded-2xl p-5 shadow-2xl">
-            <h3 className="text-base font-bold text-gray-800 mb-2">替換 / 調整場上球員</h3>
-            <p className="text-xs text-gray-500 mb-4 leading-relaxed">
-              可選擇換上<strong>場下休息</strong>球員，或直接與<strong>場上其他球員</strong>對調位置打亂搭檔（不會提前結算場次）：
-            </p>
-
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs font-semibold text-gray-500 block mb-1">換下 / 調整（目前場上 4 人）：</label>
-                <select
-                  value={swapOutId}
-                  onChange={(e) => handleSwapOutChange(e.target.value)}
-                  className="w-full text-sm p-2 rounded-lg border border-gray-300 bg-white"
-                >
-                  {swapOutOptions.map((p) => {
-                    const teamLabel = state.currentMatch.teamA.includes(p.id) ? '組合 A' : '組合 B';
-                    return (
-                      <option key={p.id} value={p.id}>
-                        {`${p.name}（目前：${teamLabel}）`}
-                      </option>
-                    );
-                  })}
-                </select>
+        <div className={`fixed inset-0 bg-black z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 ${
+          isDark ? 'bg-opacity-70' : 'bg-opacity-40'
+        }`}>
+          <div className={`border w-full max-w-sm rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl max-h-[85vh] overflow-y-auto ${
+            isDark ? 'bg-gray-800 border-gray-700 text-gray-100' : 'bg-white border-gray-200 text-gray-800'
+          }`}>
+            <div className="flex justify-between items-center mb-3 pb-3 border-b border-gray-700 border-opacity-50">
+              <div className="flex items-center space-x-2 min-w-0">
+                <span className={`text-xs font-semibold shrink-0 ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+                  替換球員：
+                </span>
+                <span className={`text-xs font-bold px-2 py-0.5 rounded-md shrink-0 ${
+                  isDark
+                    ? isSwapOutTeamA
+                      ? 'bg-blue-900 text-blue-300 border border-blue-600'
+                      : 'bg-yellow-900 text-yellow-300 border border-yellow-600'
+                    : isSwapOutTeamA
+                      ? 'bg-blue-100 text-blue-700'
+                      : 'bg-yellow-100 text-yellow-800'
+                }`}>
+                  {isSwapOutTeamA ? '組合 A' : '組合 B'}
+                </span>
+                <span className={`text-base font-black truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>
+                  {getName(swapOutId)}
+                </span>
               </div>
-              <div>
-                <label className="text-xs font-semibold text-gray-500 block mb-1">換上 / 對調（其餘在場球員）：</label>
-                <select
-                  value={swapInId}
-                  onChange={(e) => setSwapInId(e.target.value)}
-                  className="w-full text-sm p-2 rounded-lg border border-gray-300 bg-white"
-                >
-                  {benchCandidates.length > 0 && (
-                    <optgroup label="場下休息球員（替換上場）">
-                      {benchCandidates.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {`${p.name}（場下休息）`}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {courtCandidates.length > 0 && (
-                    <optgroup label="場上其他球員（互換位置 / 換搭檔）">
-                      {courtCandidates.map((p) => {
-                        const teamLabel = state.currentMatch.teamA.includes(p.id) ? '組合 A' : '組合 B';
-                        return (
-                          <option key={p.id} value={p.id}>
-                            {`${p.name}（場上互換 - ${teamLabel}）`}
-                          </option>
-                        );
-                      })}
-                    </optgroup>
-                  )}
-                </select>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowSwapModal(false)}
+                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ml-2 ${
+                  isDark ? 'bg-gray-700 text-gray-300 hover:bg-gray-600' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                }`}
+              >
+                <i className="fa-solid fa-xmark text-xs"></i>
+              </button>
             </div>
 
-            <div className="mt-5 flex justify-end space-x-2">
-              <button
-                onClick={() => setShowSwapModal(false)}
-                className="px-3 py-1.5 text-xs font-semibold text-gray-500 bg-gray-100 rounded-lg"
-              >
-                取消
-              </button>
-              <button
-                onClick={confirmSwap}
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-green-600 rounded-lg hover:bg-green-700"
-              >
-                確認替換並聯動預排
-              </button>
+            <div>
+              <label className={`text-xs font-semibold block mb-2 ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+                點擊一位對象立即替換（自動連動預排）：
+              </label>
+
+              {benchCandidates.length > 0 && (
+                <div className="mb-3">
+                  <div className={`text-[11px] font-bold mb-1.5 ${isDark ? 'text-green-400' : 'text-green-700'}`}>
+                    場下休息球員（換上場）：
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {benchCandidates.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => executeDirectSwap(p.id)}
+                        className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition ${
+                          isDark
+                            ? 'border-green-700 bg-gray-900 hover:bg-green-900 hover:bg-opacity-40'
+                            : 'border-green-200 bg-green-50 hover:bg-green-100'
+                        }`}
+                      >
+                        <span className={`text-sm font-bold truncate ${isDark ? 'text-gray-100' : 'text-gray-800'}`}>
+                          {p.name}
+                        </span>
+                        <span className={`text-[10px] font-semibold shrink-0 ml-1 ${isDark ? 'text-green-400' : 'text-green-700'}`}>
+                          上場 ⇄
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {courtCandidates.length > 0 && (
+                <div>
+                  <div className={`text-[11px] font-bold mb-1.5 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+                    對面隊伍球員（拆夥重組搭檔）：
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {courtCandidates.map((p) => {
+                      const isTeamA = state.currentMatch.teamA.includes(p.id);
+                      const teamLabel = isTeamA ? 'A組' : 'B組';
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => executeDirectSwap(p.id)}
+                          className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition ${
+                            isDark
+                              ? isTeamA
+                                ? 'bg-gray-900 border-blue-700 hover:bg-blue-900 hover:bg-opacity-40'
+                                : 'bg-gray-900 border-yellow-700 hover:bg-yellow-900 hover:bg-opacity-40'
+                              : isTeamA
+                                ? 'bg-blue-50 border-blue-200 hover:bg-blue-100'
+                                : 'bg-yellow-50 border-yellow-200 hover:bg-yellow-100'
+                          }`}
+                        >
+                          <span className={`text-sm font-bold truncate ${isDark ? 'text-gray-100' : 'text-gray-800'}`}>
+                            {p.name}
+                          </span>
+                          <span className={`text-[10px] font-semibold shrink-0 ml-1 ${
+                            isDark
+                              ? isTeamA ? 'text-blue-400' : 'text-yellow-400'
+                              : isTeamA ? 'text-blue-700' : 'text-yellow-800'
+                          }`}>
+                            {teamLabel} ⇄
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
 
+      {/* 清空結算確認彈窗 */}
       {showEndModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-xs rounded-2xl p-5 shadow-2xl text-center">
-            <i className="fa-solid fa-flag-checkered text-red-500 text-3xl mb-2"></i>
-            <h3 className="text-base font-bold text-gray-800">結束並完成所有比賽？</h3>
-            <p className="text-xs text-gray-500 mt-2 mb-4 leading-relaxed">
+        <div className={`fixed inset-0 bg-black z-50 flex items-center justify-center p-4 ${
+          isDark ? 'bg-opacity-70' : 'bg-opacity-40'
+        }`}>
+          <div className={`border w-full max-w-xs rounded-2xl p-5 shadow-2xl text-center ${
+            isDark ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'
+          }`}>
+            <i className={`fa-solid fa-flag-checkered text-3xl mb-2 ${isDark ? 'text-red-400' : 'text-red-500'}`}></i>
+            <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-gray-800'}`}>結束並完成所有比賽？</h3>
+            <p className={`text-xs mt-2 mb-4 leading-relaxed ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
               確認後將代表今日打球活動結束，<br />
-              <span className="text-red-600 font-bold">球員名冊、場上賽況與對戰紀錄</span>將全數清空。
+              <span className={`font-bold ${isDark ? 'text-red-400' : 'text-red-600'}`}>球員名冊、場上賽況與對戰紀錄</span>將全數清空。
             </p>
             <div className="flex justify-center space-x-2">
               <button
                 onClick={executeEndAllMatches}
-                className="px-4 py-1.5 text-xs font-semibold text-white bg-green-600 hover:bg-green-700 active:bg-green-800 rounded-lg shadow-sm transition"
+                className="px-4 py-1.5 text-xs font-bold text-gray-900 bg-green-500 hover:bg-green-400 rounded-lg shadow-sm transition"
               >
                 確認全部清空
               </button>
               <button
                 onClick={() => setShowEndModal(false)}
-                className="px-4 py-1.5 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition"
+                className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition ${
+                  isDark ? 'text-gray-300 bg-gray-700 hover:bg-gray-600' : 'text-gray-600 bg-gray-100 hover:bg-gray-200'
+                }`}
               >
                 取消
               </button>
