@@ -15,6 +15,13 @@ function App() {
     return saved !== null ? saved === 'dark' : true;
   });
 
+  // 同步 html 與 body 底色，避免手機版視窗底部露出白色背景
+  useEffect(() => {
+    const bgColor = isDark ? '#111827' : '#f3f4f6';
+    document.documentElement.style.backgroundColor = bgColor;
+    document.body.style.backgroundColor = bgColor;
+  }, [isDark]);
+
   const toggleTheme = () => {
     setIsDark(prev => {
       const next = !prev;
@@ -387,7 +394,13 @@ function App() {
   const courtCandidates = activePlayers.filter(p => oppositeTeamIds.includes(p.id));
 
   return (
-    <div className={`min-h-screen pb-10 transition-colors duration-200 ${isDark ? 'bg-gray-900 text-gray-100' : 'bg-gray-100 text-gray-800'}`}>
+    <div className={`min-h-screen w-full pb-6 relative transition-colors duration-200 ${isDark ? 'text-gray-100' : 'text-gray-800'}`}>
+      {/* 固定鋪滿全螢幕的背景底層，杜絕手機版底部露白 */}
+      <div
+        style={{ zIndex: -1 }}
+        className={`fixed inset-0 transition-colors duration-200 ${isDark ? 'bg-gray-900' : 'bg-gray-100'}`}
+      ></div>
+
       {/* 頂部導覽列 */}
       <header className={`sticky top-0 z-40 shadow-md transition-colors duration-200 ${isDark ? 'bg-gray-800 text-white border-b border-gray-700' : 'bg-white text-gray-800 border-b border-gray-200'}`}>
         <div className="max-w-4xl mx-auto px-4 py-3 flex justify-between items-center">
@@ -436,7 +449,7 @@ function App() {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 mt-4 space-y-5">
+      <main className="max-w-4xl w-full mx-auto px-4 mt-4 space-y-5">
         {/* 目前賽況卡片 */}
         <section className={`rounded-2xl overflow-hidden transition-colors duration-200 ${
           isDark ? 'bg-gray-800 shadow-lg border border-gray-700' : 'bg-white shadow-sm border border-gray-200'
@@ -466,7 +479,7 @@ function App() {
           <div className="p-5">
             {isPlaying ? (
               <div>
-                {/* 賽場主視覺：電競藍 vs 輝煌金黃 */}
+                {/* 賽場主視覺：電競藍 vs 輝煌金黃（扁平化現代質感） */}
                 <div className={`rounded-2xl p-3.5 sm:p-4 relative border transition-colors duration-200 ${
                   isDark ? 'bg-gray-900 text-white shadow-inner border-gray-700' : 'bg-gray-100 text-gray-800 border-gray-200'
                 }`}>
@@ -490,14 +503,10 @@ function App() {
                             key={pid}
                             type="button"
                             onClick={() => openSwapModal(pid)}
-                            className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white shadow-md border-t border-blue-400 border-b-4 border-blue-900 active:border-b-0 active:translate-y-1 flex items-center justify-between transition-all duration-100 group"
+                            className="w-full py-3 px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white border border-blue-500 shadow-sm flex items-center justify-center transition-colors duration-150"
                           >
-                            <span className="w-6 shrink-0"></span>
-                            <span className="text-base sm:text-lg font-black tracking-wide truncate text-center">
+                            <span className="text-base sm:text-lg font-extrabold tracking-wide truncate">
                               {getName(pid)}
-                            </span>
-                            <span className="w-6 h-6 rounded-full bg-blue-800 group-hover:bg-blue-900 text-blue-200 flex items-center justify-center shrink-0 transition">
-                              <i className="fa-solid fa-arrows-rotate text-[11px]"></i>
                             </span>
                           </button>
                         ))}
@@ -521,14 +530,10 @@ function App() {
                             key={pid}
                             type="button"
                             onClick={() => openSwapModal(pid)}
-                            className="w-full py-2.5 px-3 rounded-xl bg-yellow-400 hover:bg-yellow-300 active:bg-yellow-500 text-gray-900 shadow-md border-t border-yellow-200 border-b-4 border-yellow-700 active:border-b-0 active:translate-y-1 flex items-center justify-between transition-all duration-100 group"
+                            className="w-full py-3 px-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 active:bg-yellow-500 text-gray-900 border border-yellow-300 shadow-sm flex items-center justify-center transition-colors duration-150"
                           >
-                            <span className="w-6 shrink-0"></span>
-                            <span className="text-base sm:text-lg font-black tracking-wide truncate text-center">
+                            <span className="text-base sm:text-lg font-extrabold tracking-wide truncate">
                               {getName(pid)}
-                            </span>
-                            <span className="w-6 h-6 rounded-full bg-yellow-600 bg-opacity-30 group-hover:bg-opacity-50 text-gray-900 flex items-center justify-center shrink-0 transition">
-                              <i className="fa-solid fa-arrows-rotate text-[11px]"></i>
                             </span>
                           </button>
                         ))}
@@ -564,12 +569,12 @@ function App() {
               </div>
             )}
 
-            {/* 下一場預排陣容 */}
+            {/* 下一場預排陣容（雙欄分上下排列，與上方賽況視覺對齊） */}
             {state.upcomingMatch && (
-              <div className={`mt-4 p-4 rounded-xl border ${
+              <div className={`mt-4 p-3.5 sm:p-4 rounded-2xl border ${
                 isDark ? 'border-indigo-800 bg-gray-900' : 'border-blue-200 bg-blue-50 bg-opacity-60'
               }`}>
-                <div className="flex items-center space-x-2 mb-2">
+                <div className="flex items-center space-x-2 mb-2.5">
                   <i className={`fa-solid fa-forward text-sm ${isDark ? 'text-indigo-400' : 'text-blue-600'}`}></i>
                   <h3 className={`text-sm font-bold ${isDark ? 'text-indigo-300' : 'text-blue-900'}`}>下一場預排陣容</h3>
                   <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium border ${
@@ -581,22 +586,64 @@ function App() {
                   </span>
                 </div>
 
-                <div className={`rounded-lg p-3 border relative shadow-sm ${
-                  isDark ? 'bg-gray-800 border-gray-700' : 'bg-white border-blue-100'
-                }`}>
-                  <div className="grid grid-cols-2 gap-4 relative">
-                    <div className={isDark ? 'court-net' : 'court-net-sub'}></div>
-                    <div className="text-center p-2">
-                      <div className="text-[11px] text-gray-400 font-semibold mb-0.5">預定 A 組</div>
-                      <div className={`text-base font-bold ${isDark ? 'text-gray-100' : 'text-gray-800'}`}>
-                        {`${getName(state.upcomingMatch.teamA[0])}  &  ${getName(state.upcomingMatch.teamA[1])}`}
-                      </div>
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 relative">
+                  <div className={isDark ? 'court-net' : 'court-net-sub'}></div>
+
+                  {/* 預定 A 組 */}
+                  <div className={`p-2.5 sm:p-3 rounded-xl flex flex-col items-center justify-center border ${
+                    isDark ? 'bg-gray-800 border-blue-900' : 'bg-white border-blue-200 shadow-sm'
+                  }`}>
+                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full tracking-wider mb-2 ${
+                      isDark
+                        ? 'bg-blue-900 bg-opacity-60 text-blue-300 border border-blue-700'
+                        : 'bg-blue-100 text-blue-700'
+                    }`}>
+                      預定 A 組
+                    </span>
+                    <div className="w-full space-y-1.5">
+                      {state.upcomingMatch.teamA.map((pid) => (
+                        <div
+                          key={pid}
+                          className={`w-full py-2 px-2.5 rounded-lg text-center border ${
+                            isDark
+                              ? 'bg-gray-900 text-blue-300 border-blue-800'
+                              : 'bg-blue-50 text-blue-900 border-blue-200'
+                          }`}
+                        >
+                          <span className="text-sm sm:text-base font-bold tracking-wide truncate block">
+                            {getName(pid)}
+                          </span>
+                        </div>
+                      ))}
                     </div>
-                    <div className="text-center p-2">
-                      <div className="text-[11px] text-gray-400 font-semibold mb-0.5">預定 B 組</div>
-                      <div className={`text-base font-bold ${isDark ? 'text-gray-100' : 'text-gray-800'}`}>
-                        {`${getName(state.upcomingMatch.teamB[0])}  &  ${getName(state.upcomingMatch.teamB[1])}`}
-                      </div>
+                  </div>
+
+                  {/* 預定 B 組 */}
+                  <div className={`p-2.5 sm:p-3 rounded-xl flex flex-col items-center justify-center border ${
+                    isDark ? 'bg-gray-800 border-yellow-800' : 'bg-white border-yellow-300 shadow-sm'
+                  }`}>
+                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full tracking-wider mb-2 ${
+                      isDark
+                        ? 'bg-yellow-900 bg-opacity-60 text-yellow-300 border border-yellow-700'
+                        : 'bg-yellow-100 text-yellow-800'
+                    }`}>
+                      預定 B 組
+                    </span>
+                    <div className="w-full space-y-1.5">
+                      {state.upcomingMatch.teamB.map((pid) => (
+                        <div
+                          key={pid}
+                          className={`w-full py-2 px-2.5 rounded-lg text-center border ${
+                            isDark
+                              ? 'bg-gray-900 text-yellow-300 border-yellow-800'
+                              : 'bg-yellow-50 text-yellow-900 border-yellow-200'
+                          }`}
+                        >
+                          <span className="text-sm sm:text-base font-bold tracking-wide truncate block">
+                            {getName(pid)}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -906,7 +953,7 @@ function App() {
         </section>
       </main>
 
-      {/* 替換球員彈窗（精簡直覺版） */}
+      {/* 替換球員彈窗（手機與網頁版皆置中顯示） */}
       {showSwapModal && isPlaying && (
         <div className={`fixed inset-0 bg-black z-50 flex items-center justify-center p-4 ${
           isDark ? 'bg-opacity-70' : 'bg-opacity-40'
