@@ -1,4 +1,5 @@
-import admin from 'firebase-admin';
+import { initializeApp, cert } from 'firebase-admin/app';
+import { getDatabase } from 'firebase-admin/database';
 
 const DB_URL = 'https://badminton-e0324-default-rtdb.asia-southeast1.firebasedatabase.app';
 const MAX_IDLE_MS = 30 * 60 * 1000; // 30 分鐘
@@ -11,12 +12,12 @@ if (!serviceAccountRaw) {
 
 const serviceAccount = JSON.parse(serviceAccountRaw);
 
-admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount),
+initializeApp({
+  credential: cert(serviceAccount),
   databaseURL: DB_URL,
 });
 
-const db = admin.database();
+const db = getDatabase();
 
 async function runCleanup() {
   const roomsRef = db.ref('rooms');
