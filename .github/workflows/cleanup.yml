@@ -18,7 +18,10 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install firebase-admin
+        run: npm install --no-save firebase-admin
+
       - name: Run cleanup script
         env:
-          FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: node scripts/cleanup-rooms.mjs
