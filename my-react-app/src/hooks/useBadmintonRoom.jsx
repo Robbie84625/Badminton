@@ -7,6 +7,7 @@ import {
 } from '../services/firebaseService';
 
 export function useBadmintonRoom(roomId) {
+  const AUTO_CLEAR_MS = 60 * 30 * 1000;
   const [state, setState] = useState(createEmptyState());
   const [isSynced, setIsSynced] = useState(false);
 
@@ -211,6 +212,7 @@ export function useBadmintonRoom(roomId) {
             ),
           }));
         }
+        remoteState.lastActivityAt = Date.now();
         return remoteState;
       },
       () => {
@@ -446,6 +448,33 @@ export function useBadmintonRoom(roomId) {
       }
     );
   };
+
+  // 業務指令 7：30 分鐘沒人操作自動清空
+  useEffect(() => {
+
+    // 還沒載入時間戳記，或房間本來就是空的，就不做事
+    if (!state?.updatedAt) return;
+
+    const isEmpty =
+      (!state.players || state.players.length === 0) &&
+      (!state.history || state.history.length === 0);
+    if (isEmpty) return;
+
+    const checkAndAutoClear = () => {
+      const elapsed = Date.now() - state.updatedAt;
+      
+      if (elapsed >= AUTO_CLEAR_MS) {
+        endAllMatches();
+      }
+    };
+
+    // 1. 收到最新狀態或剛打開網頁時，立刻檢查一次
+    checkAndAutoClear();
+
+    // 2. 網頁開著時，每 60 秒檢查一次
+    const timer = setInterval(checkAndAutoClear,60 * 1000);
+    return () => clearInterval(timer);
+  }, [state?.updatedAt, state?.players?.length, state?.history?.length, roomId]);
 
   // 複製分享連結
   const copyShareLink = () => {
