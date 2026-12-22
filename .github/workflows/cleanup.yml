@@ -1,0 +1,24 @@
+name: Cleanup Expired Badminton Rooms
+
+on:
+  schedule:
+    # 每 15 分鐘自動執行一次（GitHub 免費版排程偶爾會有幾分鐘誤差）
+    - cron: '*/15 * * * *'
+  workflow_dispatch: # 允許你在 GitHub 頁面上隨時手動點按鈕測試
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run cleanup script
+        env:
+          FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+        run: node scripts/cleanup-rooms.mjs
