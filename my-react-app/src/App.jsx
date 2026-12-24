@@ -13,8 +13,26 @@ function App() {
     const hash = window.location.hash.replace('#', '');
     return hash || '';
   });
+  const [isEnded, setIsEnded] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
 
-  // 啟動時檢查網址 hash，沒有有效場次 UUID 就由程式自動在 Supabase 建立一間
+  // 建立新房間（抽出來共用，只有使用者主動點擊或首次進站沒 hash 時呼叫）
+  const createNewRoom = async () => {
+    setIsCreating(true);
+    try {
+      const validId = await ensureDefaultSession('');
+      window.location.hash = validId;
+      setRoomId(validId);
+      setIsEnded(false);
+    } catch (err) {
+      console.error('建立新房間失敗:', err);
+      alert('建立新房間失敗，請稍後再試！');
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  // 啟動時檢查網址 hash，沒有有效場次 UUID 就自動建立一間
   useEffect(() => {
     let active = true;
     const hash = window.location.hash.replace('#', '');
@@ -36,7 +54,29 @@ function App() {
     };
   }, []);
 
-  // 等待房間 ID 準備好之前，先顯示簡單載入畫面，避免拿空字串去查 Supabase
+  // 房間已結束（已被刪除）：不再自動建房，停在此畫面等使用者主動開新房
+  if (isEnded) {
+    return (
+      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-gray-900 text-gray-100 px-4">
+        <div className="bg-gray-800 border border-gray-700 rounded-2xl p-8 max-w-sm w-full text-center shadow-xl space-y-5">
+          <div className="text-4xl">🏸</div>
+          <h1 className="text-xl font-bold tracking-wide">本場比賽已結束</h1>
+          <p className="text-sm text-gray-400">
+            此房間的所有球員與對戰紀錄已從資料庫清空刪除。
+          </p>
+          <button
+            onClick={createNewRoom}
+            disabled={isCreating}
+            className="w-full bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 disabled:opacity-50 text-white py-3 rounded-xl font-bold transition shadow-lg"
+          >
+            {isCreating ? '正在建立...' : '建立新房間'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 等待房間 ID 準備好之前，先顯示簡單載入畫面
   if (!roomId) {
     return (
       <div className="min-h-screen w-full flex items-center justify-center bg-gray-900 text-gray-200">
@@ -45,10 +85,20 @@ function App() {
     );
   }
 
-  return <BadmintonBoard roomId={roomId} />;
+  return (
+    <BadmintonBoard
+      roomId={roomId}
+      onSessionEnded={() => {
+        // 清除網址 hash，避免重整後拿著已刪除的舊 ID
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        setRoomId('');
+        setIsEnded(true);
+      }}
+    />
+  );
 }
 
-function BadmintonBoard({ roomId }) {
+function BadmintonBoard({ roomId, onSessionEnded }) {
   const {
     state,
     isSynced,
@@ -97,6 +147,7 @@ function BadmintonBoard({ roomId }) {
     endAllMatches(() => {
       setRosterResetKey((prev) => prev + 1);
       setShowEndModal(false);
+      onSessionEnded();
     });
   };
 
