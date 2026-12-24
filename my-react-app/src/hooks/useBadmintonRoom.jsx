@@ -4,7 +4,7 @@ import {
   createEmptyState,
   subscribeToRoom,
   commitStateChange,
-  clearRoomData,
+  deleteSessionCompletely,
 } from '../services/supabaseService';
 
 export function useBadmintonRoom(roomId) {
@@ -443,11 +443,11 @@ export function useBadmintonRoom(roomId) {
   // 業務指令 6：清空結算所有比賽
   const endAllMatches = async (onSuccess) => {
     try {
-      await clearRoomData(roomId);
+      await deleteSessionCompletely(roomId);
       setState(createEmptyState());
       if (onSuccess) onSuccess();
     } catch (error) {
-      console.error('清空房間失敗:', error);
+      console.error('刪除房間失敗:', error);
       alert('清空失敗，請重試！');
     }
   };
