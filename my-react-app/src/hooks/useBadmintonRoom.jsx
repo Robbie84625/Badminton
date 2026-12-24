@@ -4,7 +4,8 @@ import {
   createEmptyState,
   subscribeToRoom,
   commitStateChange,
-} from '../services/firebaseService';
+  clearRoomData,
+} from '../services/supabaseService';
 
 export function useBadmintonRoom(roomId) {
   const AUTO_CLEAR_MS = 60 * 30 * 1000;
@@ -32,7 +33,7 @@ export function useBadmintonRoom(roomId) {
     });
   };
 
-  // 訂閱 Firebase 即時房間狀態
+  // 訂閱 Supabase 即時房間狀態
   useEffect(() => {
     const unsubscribe = subscribeToRoom(roomId, (newData) => {
       setState(newData);
@@ -129,7 +130,7 @@ export function useBadmintonRoom(roomId) {
             duplicateNames.push(name);
           } else {
             toAdd.push({
-              id: '_' + Math.random().toString(36).substr(2, 9),
+              id: crypto.randomUUID(),
               name,
               status: 'active',
               played: 0,
@@ -163,7 +164,8 @@ export function useBadmintonRoom(roomId) {
             `已新增其餘球員！以下名字因已存在名冊中已自動略過：${duplicateNames.join('、')}`
           );
         }
-      }
+      },
+      state
     );
   };
 
@@ -217,7 +219,8 @@ export function useBadmintonRoom(roomId) {
       },
       () => {
         if (onSuccess) onSuccess();
-      }
+      },
+      state
     );
   };
 
@@ -279,7 +282,8 @@ export function useBadmintonRoom(roomId) {
       },
       () => {
         if (postAlert) alert(postAlert);
-      }
+      },
+      state
     );
   };
 
@@ -383,7 +387,8 @@ export function useBadmintonRoom(roomId) {
       },
       () => {
         if (postMessage) alert(postMessage);
-      }
+      },
+      state
     );
   };
 
@@ -430,29 +435,25 @@ export function useBadmintonRoom(roomId) {
       },
       () => {
         if (onSuccess) onSuccess();
-      }
+      },
+      state
     );
   };
 
   // 業務指令 6：清空結算所有比賽
-  const endAllMatches = (onSuccess) => {
-    commitStateChange(
-      roomId,
-      (remoteState) => {
-        const empty = createEmptyState();
-        empty.version = remoteState.version;
-        return empty;
-      },
-      () => {
-        if (onSuccess) onSuccess();
-      }
-    );
+  const endAllMatches = async (onSuccess) => {
+    try {
+      await clearRoomData(roomId);
+      setState(createEmptyState());
+      if (onSuccess) onSuccess();
+    } catch (error) {
+      console.error('清空房間失敗:', error);
+      alert('清空失敗，請重試！');
+    }
   };
 
   // 業務指令 7：30 分鐘沒人操作自動清空
   useEffect(() => {
-
-    // 還沒載入時間戳記，或房間本來就是空的，就不做事
     if (!state?.updatedAt) return;
 
     const isEmpty =
@@ -462,17 +463,13 @@ export function useBadmintonRoom(roomId) {
 
     const checkAndAutoClear = () => {
       const elapsed = Date.now() - state.updatedAt;
-      
       if (elapsed >= AUTO_CLEAR_MS) {
         endAllMatches();
       }
     };
 
-    // 1. 收到最新狀態或剛打開網頁時，立刻檢查一次
     checkAndAutoClear();
-
-    // 2. 網頁開著時，每 60 秒檢查一次
-    const timer = setInterval(checkAndAutoClear,60 * 1000);
+    const timer = setInterval(checkAndAutoClear, 60 * 1000);
     return () => clearInterval(timer);
   }, [state?.updatedAt, state?.players?.length, state?.history?.length, roomId]);
 
