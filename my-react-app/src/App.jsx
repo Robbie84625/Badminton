@@ -1,19 +1,54 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import './App.css';
 import { useBadmintonRoom } from './hooks/useBadmintonRoom';
+import { ensureDefaultSession } from './services/supabaseService';
 import HeaderBar from './components/HeaderBar';
 import CourtSection from './components/CourtSection';
 import RosterSection from './components/RosterSection';
 import HistorySection from './components/HistorySection';
 import { SwapPlayerModal, EndSessionModal } from './components/Modals';
 
-/**
- * 羽球對戰即時看板 - 主裝配元件
- * 負責串接 useBadmintonRoom 狀態邏輯與各個畫面區塊元件
- */
 function App() {
-  const roomId = window.location.hash.replace('#', '') || 'main-court';
+  const [roomId, setRoomId] = useState(() => {
+    const hash = window.location.hash.replace('#', '');
+    return hash || '';
+  });
 
+  // 啟動時檢查網址 hash，沒有有效場次 UUID 就由程式自動在 Supabase 建立一間
+  useEffect(() => {
+    let active = true;
+    const hash = window.location.hash.replace('#', '');
+
+    ensureDefaultSession(hash)
+      .then((validId) => {
+        if (!active) return;
+        if (window.location.hash !== `#${validId}`) {
+          window.location.hash = validId;
+        }
+        setRoomId(validId);
+      })
+      .catch((err) => {
+        console.error('初始化房間失敗:', err);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // 等待房間 ID 準備好之前，先顯示簡單載入畫面，避免拿空字串去查 Supabase
+  if (!roomId) {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center bg-gray-900 text-gray-200">
+        正在準備房間...
+      </div>
+    );
+  }
+
+  return <BadmintonBoard roomId={roomId} />;
+}
+
+function BadmintonBoard({ roomId }) {
   const {
     state,
     isSynced,
@@ -71,7 +106,6 @@ function App() {
         isDark ? 'text-gray-100' : 'text-gray-800'
       }`}
     >
-      {/* 固定鋪滿全螢幕的背景底層，杜絕手機版底部露白 */}
       <div
         style={{ zIndex: -1 }}
         className={`fixed inset-0 transition-colors duration-200 ${
@@ -79,7 +113,6 @@ function App() {
         }`}
       ></div>
 
-      {/* 頂部導覽列 */}
       <HeaderBar
         isDark={isDark}
         isSynced={isSynced}
@@ -88,7 +121,6 @@ function App() {
       />
 
       <main className="max-w-4xl w-full mx-auto px-4 mt-4 space-y-5">
-        {/* 目前賽況卡片 */}
         <CourtSection
           isDark={isDark}
           isPlaying={isPlaying}
@@ -100,7 +132,6 @@ function App() {
           onFinishAndNext={finishAndNextMatch}
         />
 
-        {/* 球員名冊與出勤管理 */}
         <RosterSection
           key={rosterResetKey}
           isDark={isDark}
@@ -112,7 +143,6 @@ function App() {
           onChangePlayerStatus={changePlayerStatus}
         />
 
-        {/* 清空結算按鈕 */}
         <div className="pt-1 pb-1">
           <button
             onClick={() => setShowEndModal(true)}
@@ -125,11 +155,9 @@ function App() {
           </button>
         </div>
 
-        {/* 已對戰組合紀錄 */}
         <HistorySection isDark={isDark} sortedHistory={sortedHistory} />
       </main>
 
-      {/* 替換球員彈窗 */}
       <SwapPlayerModal
         isOpen={showSwapModal}
         isDark={isDark}
@@ -143,7 +171,6 @@ function App() {
         onConfirmSwap={handleConfirmSwap}
       />
 
-      {/* 清空結算確認彈窗 */}
       <EndSessionModal
         isOpen={showEndModal}
         isDark={isDark}
