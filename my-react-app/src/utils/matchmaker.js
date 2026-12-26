@@ -44,7 +44,7 @@ function syncRealConsecutiveStats(playerPool, matchHistory) {
   });
 }
 
-export function getPairHistoryCount(p1Id, p2Id, historyList) {
+function getPairHistoryCount(p1Id, p2Id, historyList) {
   let count = 0;
   for (const h of (historyList || [])) {
     if (!h.teamAIds || !h.teamBIds) continue;
@@ -76,7 +76,7 @@ function getGroupOverlapCost(fourPlayers, historyList) {
   return totalCost;
 }
 
-export function divideIntoBestTeams(fourPlayers, historyList) {
+function divideIntoBestTeams(fourPlayers, historyList) {
   const [p1, p2, p3, p4] = trueShuffle(fourPlayers);
   const configurations = [
     {
@@ -139,8 +139,6 @@ export function pickFourPlayers(playerPool, matchHistory) {
   let possibleFourGroups = combs.map(c => [...mustPlay, ...c]);
 
   // 4. 【打破 8 人 4上4下 且 打破雙胞胎綁定】
-  // 只要不讓 4 個人「全部上一場都打過（4上）」或「全部上一場都沒打（4下）」即可！
-  // 允許「1上3下」、「2上2下」、「3上1下」，這樣雙胞胎才能被拆開（1人留下、1人下場）！
   if (N === 8) {
     const mixedGroups = possibleFourGroups.filter(group => {
       const playedLastCount = group.filter(p => p.consecutivePlay > 0).length;
@@ -151,7 +149,7 @@ export function pickFourPlayers(playerPool, matchHistory) {
     }
   }
 
-  // 5. 先洗牌再排序：重罰「最近 2 場同場打過球的人」，強迫上一場一起打的 7、8 號這場必須拆開！
+  // 5. 先洗牌再排序：重罰「最近 2 場同場打過球的人」，強迫上一場一起打的這場盡量拆開
   const shuffledGroups = trueShuffle(possibleFourGroups);
   shuffledGroups.sort((a, b) => getGroupOverlapCost(a, matchHistory) - getGroupOverlapCost(b, matchHistory));
 

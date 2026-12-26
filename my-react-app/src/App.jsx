@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
-import './App.css';
 import { useBadmintonRoom } from './hooks/useBadmintonRoom';
-import { ensureDefaultSession } from './services/supabaseService';
+import { ensureDefaultSession, DEFAULT_ROOM_ID } from './services/supabaseService';
 import HeaderBar from './components/HeaderBar';
 import CourtSection from './components/CourtSection';
 import RosterSection from './components/RosterSection';
@@ -9,19 +8,15 @@ import HistorySection from './components/HistorySection';
 import { SwapPlayerModal, EndSessionModal } from './components/Modals';
 
 function App() {
-  const [roomId, setRoomId] = useState(() => {
-    const hash = window.location.hash.replace('#', '');
-    return hash || '';
-  });
+  const [roomId, setRoomId] = useState('');
   const [isEnded, setIsEnded] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
 
-  // 建立新房間（抽出來共用，只有使用者主動點擊或首次進站沒 hash 時呼叫）
+  // 建立（或重開）共用房間
   const createNewRoom = async () => {
     setIsCreating(true);
     try {
-      const validId = await ensureDefaultSession('');
-      window.location.hash = validId;
+      const validId = await ensureDefaultSession(DEFAULT_ROOM_ID);
       setRoomId(validId);
       setIsEnded(false);
     } catch (err) {
@@ -32,17 +27,13 @@ function App() {
     }
   };
 
-  // 啟動時檢查網址 hash，沒有有效場次 UUID 就自動建立一間
+  // 啟動時直接連線共用預設房間，不再讀寫網址 hash
   useEffect(() => {
     let active = true;
-    const hash = window.location.hash.replace('#', '');
 
-    ensureDefaultSession(hash)
+    ensureDefaultSession(DEFAULT_ROOM_ID)
       .then((validId) => {
         if (!active) return;
-        if (window.location.hash !== `#${validId}`) {
-          window.location.hash = validId;
-        }
         setRoomId(validId);
       })
       .catch((err) => {
@@ -54,7 +45,7 @@ function App() {
     };
   }, []);
 
-  // 房間已結束（已被刪除）：不再自動建房，停在此畫面等使用者主動開新房
+  // 房間已結束（已被刪除）：停在此畫面等使用者主動重開
   if (isEnded) {
     return (
       <div className="min-h-screen w-full flex flex-col items-center justify-center bg-gray-900 text-gray-100 px-4">
@@ -89,8 +80,6 @@ function App() {
     <BadmintonBoard
       roomId={roomId}
       onSessionEnded={() => {
-        // 清除網址 hash，避免重整後拿著已刪除的舊 ID
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
         setRoomId('');
         setIsEnded(true);
       }}

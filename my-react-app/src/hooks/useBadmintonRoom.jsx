@@ -8,7 +8,6 @@ import {
 } from '../services/supabaseService';
 
 export function useBadmintonRoom(roomId) {
-  const AUTO_CLEAR_MS = 60 * 30 * 1000;
   const [state, setState] = useState(createEmptyState());
   const [isSynced, setIsSynced] = useState(false);
 
@@ -125,12 +124,13 @@ export function useBadmintonRoom(roomId) {
         const existingNameSet = new Set(existingPlayers.map((p) => p.name));
 
         const toAdd = [];
-        for (const name of uniqueNewNames) {
+        uniqueNewNames.forEach((name, idx) => {
           if (existingNameSet.has(name)) {
             duplicateNames.push(name);
           } else {
             toAdd.push({
-              id: crypto.randomUUID(),
+              // 使用負數作為樂觀更新的暫時 ID，supabaseService 會自動識別並改用 insert 交由資料庫配發自增整數 ID
+              id: -(Date.now() + idx),
               name,
               status: 'active',
               played: 0,
@@ -138,7 +138,7 @@ export function useBadmintonRoom(roomId) {
               consecutiveRest: 0,
             });
           }
-        }
+        });
 
         if (toAdd.length === 0) {
           return `⚠️ 輸入的球員（${duplicateNames.join('、')}）皆已在名冊中，未重複新增！`;
@@ -451,27 +451,6 @@ export function useBadmintonRoom(roomId) {
       alert('清空失敗，請重試！');
     }
   };
-
-  // 業務指令 7：30 分鐘沒人操作自動清空
-  useEffect(() => {
-    if (!state?.updatedAt) return;
-
-    const isEmpty =
-      (!state.players || state.players.length === 0) &&
-      (!state.history || state.history.length === 0);
-    if (isEmpty) return;
-
-    const checkAndAutoClear = () => {
-      const elapsed = Date.now() - state.updatedAt;
-      if (elapsed >= AUTO_CLEAR_MS) {
-        endAllMatches();
-      }
-    };
-
-    checkAndAutoClear();
-    const timer = setInterval(checkAndAutoClear, 60 * 1000);
-    return () => clearInterval(timer);
-  }, [state?.updatedAt, state?.players?.length, state?.history?.length, roomId]);
 
   // 複製分享連結
   const copyShareLink = () => {

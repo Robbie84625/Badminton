@@ -1,15 +1,13 @@
 // src/services/supabaseService.js
 import { createClient } from "@supabase/supabase-js";
 
-// 換成你亞洲區新專案的 URL 與 Publishable / anon key
-const supabaseUrl =
-  import.meta.env.VITE_SUPABASE_URL
-const supabaseAnonKey =
-  import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// 預設共用房號（未來接後端 API 後，可改為從後端取得當天場次的 room_id）
+export const DEFAULT_ROOM_ID = "ROOM_1226_1";
 
 export function createEmptyState() {
   return {
@@ -25,9 +23,9 @@ export function createEmptyState() {
 
 function mapDbMatchToFrontend(m, players = []) {
   if (!m) return null;
-  const teamA = m.team_a_player_ids || [];
-  const teamB = m.team_b_player_ids || [];
-  const getName = (id) => (players.find((p) => p.id === id) || {}).name || "未知";
+  const teamA = (m.team_a_player_ids || []).map(Number);
+  const teamB = (m.team_b_player_ids || []).map(Number);
+  const getName = (id) => (players.find((p) => Number(p.id) === Number(id)) || {}).name || "未知";
   const createdMs = new Date(m.created_at).getTime();
 
   return {
@@ -42,9 +40,6 @@ function mapDbMatchToFrontend(m, players = []) {
     teamBIds: teamB,
     teamANames: teamA.map(getName),
     teamBNames: teamB.map(getName),
-    scoreA: m.score_a ?? 0,
-    scoreB: m.score_b ?? 0,
-    groupName: m.group_name ?? null,
     time: new Date(createdMs).toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit"
@@ -53,36 +48,31 @@ function mapDbMatchToFrontend(m, players = []) {
   };
 }
 
-function mapFrontendMatchToDb(sessionId, matchObj, status) {
+function mapFrontendMatchToDb(roomId, matchObj, status) {
   return {
-    // 關鍵修正：若無合法 UUID 則直接產生，避免批次 insert 被補成 null 報 400
-    id: matchObj.id && UUID_REGEX.test(matchObj.id) ? matchObj.id : crypto.randomUUID(),
-    session_id: sessionId,
+    room_id: roomId,
     court_no: matchObj.courtNo ?? 1,
     round_no: matchObj.matchNumber ?? matchObj.roundNo ?? null,
     status,
-    team_a_player_ids: matchObj.teamA || matchObj.teamAIds || matchObj.team_a_player_ids || [],
-    team_b_player_ids: matchObj.teamB || matchObj.teamBIds || matchObj.team_b_player_ids || [],
-    score_a: matchObj.scoreA ?? matchObj.score_a ?? 0,
-    score_b: matchObj.scoreB ?? matchObj.score_b ?? 0,
-    group_name: matchObj.groupName ?? matchObj.group_name ?? null,
+    team_a_player_ids: (matchObj.teamA || matchObj.teamAIds || matchObj.team_a_player_ids || []).map(Number),
+    team_b_player_ids: (matchObj.teamB || matchObj.teamBIds || matchObj.team_b_player_ids || []).map(Number),
     updated_at: new Date().toISOString()
   };
 }
 
-async function fetchRoomState(sessionId) {
+async function fetchRoomState(roomId) {
   const [sessionRes, playersRes, matchesRes] = await Promise.all([
-    supabase.from("sessions").select("*").eq("id", sessionId).maybeSingle(),
+    supabase.from("sessions").select("*").eq("room_id", roomId).maybeSingle(),
     supabase
       .from("session_players")
       .select("*")
-      .eq("session_id", sessionId)
-      .order("created_at", { ascending: true }),
+      .eq("room_id", roomId)
+      .order("id", { ascending: true }),
     supabase
       .from("matches")
       .select("*")
-      .eq("session_id", sessionId)
-      .order("created_at", { ascending: true })
+      .eq("room_id", roomId)
+      .order("id", { ascending: true })
   ]);
 
   if (sessionRes.error || !sessionRes.data) {
@@ -97,8 +87,7 @@ async function fetchRoomState(sessionId) {
     played: p.played,
     consecutivePlay: p.consecutive_play,
     consecutiveRest: p.consecutive_rest,
-    lineUserId: p.line_user_id,
-    isGuest: p.is_guest
+    lineUserId: p.line_user_id
   }));
 
   const matches = matchesRes.data || [];
@@ -117,15 +106,9 @@ async function fetchRoomState(sessionId) {
   };
 }
 
-export function getRoomRef(roomId) {
-  return roomId;
-}
-
-// 在 supabaseService.js 最上方加一個變數，用來記住本地最新狀態 & 寫入時間
 const roomListeners = new Map(); // roomId -> Set of callback
 let lastLocalWriteTime = 0;
 
-// 1. 修改 subscribeToRoom：記住 listener，且剛自己寫完 500ms 內忽略自己的 Realtime 回彈
 export function subscribeToRoom(roomId, onDataChange) {
   let syncTimer = null;
 
@@ -135,7 +118,6 @@ export function subscribeToRoom(roomId, onDataChange) {
   roomListeners.get(roomId).add(onDataChange);
 
   const scheduleSync = () => {
-    // 關鍵：如果是自己剛按按鈕觸發的寫入（500ms 內），畫面早就更新過了，不用再重拉一次
     if (Date.now() - lastLocalWriteTime < 500) return;
 
     if (syncTimer) clearTimeout(syncTimer);
@@ -153,17 +135,17 @@ export function subscribeToRoom(roomId, onDataChange) {
     .channel(`room-${roomId}`)
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "sessions", filter: `id=eq.${roomId}` },
+      { event: "*", schema: "public", table: "sessions", filter: `room_id=eq.${roomId}` },
       scheduleSync
     )
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "session_players", filter: `session_id=eq.${roomId}` },
+      { event: "*", schema: "public", table: "session_players", filter: `room_id=eq.${roomId}` },
       scheduleSync
     )
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "matches", filter: `session_id=eq.${roomId}` },
+      { event: "*", schema: "public", table: "matches", filter: `room_id=eq.${roomId}` },
       scheduleSync
     )
     .subscribe();
@@ -175,7 +157,6 @@ export function subscribeToRoom(roomId, onDataChange) {
   };
 }
 
-// 輔助函式：立刻通知前端畫面更新（0ms 體感）
 function notifyLocalListeners(roomId, newState) {
   const listeners = roomListeners.get(roomId);
   if (listeners) {
@@ -183,8 +164,12 @@ function notifyLocalListeners(roomId, newState) {
   }
 }
 
+// 判斷是否為資料庫的合法正整數 ID
+function isValidDbId(id) {
+  return typeof id === "number" && Number.isInteger(id) && id > 0;
+}
+
 export function commitStateChange(roomId, mutatorFn, onDone, currentState) {
-  // 1. 直接用本地最新狀態（若有傳入），不用等網路查完才算
   const baseState = currentState ? structuredClone(currentState) : createEmptyState();
   const result = mutatorFn(baseState);
 
@@ -198,12 +183,12 @@ export function commitStateChange(roomId, mutatorFn, onDone, currentState) {
   const nowIso = new Date(now).toISOString();
   result.updatedAt = now;
 
-  // 2. 【關鍵】立刻更新畫面（0ms 秒反應）並標記本地寫入時間
+  // 立刻更新畫面（0ms 秒反應）
   lastLocalWriteTime = now;
   notifyLocalListeners(roomId, result);
   if (onDone) onDone(result);
 
-  // 3. 背景非同步寫入 Supabase（完全不卡住使用者操作）
+  // 背景非同步寫入 Supabase
   (async () => {
     const parallelTasks = [
       supabase
@@ -212,26 +197,43 @@ export function commitStateChange(roomId, mutatorFn, onDone, currentState) {
           status: result.isRosterLocked ? "in_progress" : "open",
           updated_at: nowIso
         })
-        .eq("id", roomId)
+        .eq("room_id", roomId)
     ];
 
     if (Array.isArray(result.players) && result.players.length > 0) {
-      const playersPayload = result.players.map((p) => ({
-        id: p.id && UUID_REGEX.test(p.id) ? p.id : crypto.randomUUID(),
-        session_id: roomId,
-        name: p.name,
-        status: p.status || "active",
-        played: p.played ?? 0,
-        consecutive_play: p.consecutivePlay ?? 0,
-        consecutive_rest: p.consecutiveRest ?? 0,
-        line_user_id: p.lineUserId ?? null,
-        is_guest: p.isGuest ?? false,
-        updated_at: nowIso
-      }));
+      const existingPlayers = result.players.filter((p) => isValidDbId(p.id));
+      const newPlayers = result.players.filter((p) => !isValidDbId(p.id));
 
-      parallelTasks.push(
-        supabase.from("session_players").upsert(playersPayload, { onConflict: "id" })
-      );
+      if (existingPlayers.length > 0) {
+        const updatePayload = existingPlayers.map((p) => ({
+          id: p.id,
+          room_id: roomId,
+          name: p.name,
+          status: p.status || "active",
+          played: p.played ?? 0,
+          consecutive_play: p.consecutivePlay ?? 0,
+          consecutive_rest: p.consecutiveRest ?? 0,
+          line_user_id: p.lineUserId ?? null,
+          updated_at: nowIso
+        }));
+        parallelTasks.push(
+          supabase.from("session_players").upsert(updatePayload, { onConflict: "id" })
+        );
+      }
+
+      if (newPlayers.length > 0) {
+        const insertPayload = newPlayers.map((p) => ({
+          room_id: roomId,
+          name: p.name,
+          status: p.status || "active",
+          played: p.played ?? 0,
+          consecutive_play: p.consecutivePlay ?? 0,
+          consecutive_rest: p.consecutiveRest ?? 0,
+          line_user_id: p.lineUserId ?? null,
+          updated_at: nowIso
+        }));
+        parallelTasks.push(supabase.from("session_players").insert(insertPayload));
+      }
     }
 
     const matchesToInsert = [];
@@ -251,7 +253,7 @@ export function commitStateChange(roomId, mutatorFn, onDone, currentState) {
       const { error: delErr } = await supabase
         .from("matches")
         .delete()
-        .eq("session_id", roomId);
+        .eq("room_id", roomId);
       if (delErr) return { error: delErr };
 
       if (matchesToInsert.length > 0) {
@@ -265,9 +267,14 @@ export function commitStateChange(roomId, mutatorFn, onDone, currentState) {
     const results = await Promise.all(parallelTasks);
     const firstError = results.find((r) => r?.error)?.error;
     if (firstError) throw firstError;
+
+    // 若這次有新增球員，背景寫入完後重新拉一次取得資料庫配發的真實整數 ID
+    if (result.players?.some((p) => !isValidDbId(p.id))) {
+      const serverState = await fetchRoomState(roomId);
+      if (serverState) notifyLocalListeners(roomId, serverState);
+    }
   })().catch((error) => {
     console.error("Supabase 背景同步失敗:", error);
-    // 真的失敗時，才重新向伺服器拉回正確狀態校正
     fetchRoomState(roomId).then((serverState) => {
       if (serverState) notifyLocalListeners(roomId, serverState);
     });
@@ -275,53 +282,36 @@ export function commitStateChange(roomId, mutatorFn, onDone, currentState) {
 }
 
 // 打完收工：用程式一次清空整場資料（取代外部鍵 CASCADE）
-export async function deleteSessionCompletely(sessionId) {
+export async function deleteSessionCompletely(roomId) {
   await Promise.all([
-    supabase.from("session_players").delete().eq("session_id", sessionId),
-    supabase.from("matches").delete().eq("session_id", sessionId)
+    supabase.from("session_players").delete().eq("room_id", roomId),
+    supabase.from("matches").delete().eq("room_id", roomId)
   ]);
 
-  const { error } = await supabase.from("sessions").delete().eq("id", sessionId);
+  const { error } = await supabase.from("sessions").delete().eq("room_id", roomId);
   if (error) {
     console.error("刪除場次失敗:", error);
     throw error;
   }
 }
 
-// 清空該場次的所有球員與對戰紀錄（保留 sessions 場次本身）
-export async function clearRoomData(sessionId) {
-  const [{ error: pErr }, { error: mErr }] = await Promise.all([
-    supabase.from("session_players").delete().eq("session_id", sessionId),
-    supabase.from("matches").delete().eq("session_id", sessionId)
-  ]);
+// 確保房間存在：直接用 room_id 查詢，不存在就自動建立
+export async function ensureDefaultSession(roomId = DEFAULT_ROOM_ID) {
+  const targetRoomId = roomId || DEFAULT_ROOM_ID;
 
-  if (pErr || mErr) throw pErr || mErr;
-
-  const { error: sErr } = await supabase
+  const { data } = await supabase
     .from("sessions")
-    .update({ status: "open", updated_at: new Date().toISOString() })
-    .eq("id", sessionId);
+    .select("room_id")
+    .eq("room_id", targetRoomId)
+    .maybeSingle();
 
-  if (sErr) throw sErr;
-}
-
-// 確保房間存在：若沒有傳入有效 UUID，則自動在 sessions 建立一筆新場次並回傳 id
-export async function ensureDefaultSession(existingId) {
-  if (existingId && UUID_REGEX.test(existingId)) {
-    const { data } = await supabase
-      .from("sessions")
-      .select("id")
-      .eq("id", existingId)
-      .maybeSingle();
-
-    if (data?.id) return data.id;
-  }
+  if (data?.room_id) return data.room_id;
 
   const today = new Date().toISOString().split("T")[0];
   const { data: created, error } = await supabase
     .from("sessions")
-    .insert({ location: "預設場地", event_date: today, status: "open" })
-    .select("id")
+    .insert({ room_id: targetRoomId, location: "預設場地", event_date: today, status: "open" })
+    .select("room_id")
     .single();
 
   if (error) {
@@ -329,5 +319,5 @@ export async function ensureDefaultSession(existingId) {
     throw error;
   }
 
-  return created.id;
+  return created.room_id;
 }
