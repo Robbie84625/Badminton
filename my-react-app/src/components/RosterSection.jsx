@@ -240,25 +240,24 @@ export default function RosterSection({
                         </span>
                       )}
                     </td>
-                    <td className="py-2 text-right">
-                      <select
-                        value={p.status}
-                        onChange={(e) =>
-                          onChangePlayerStatus(p.id, e.target.value)
+                    <td className="py-2 text-right pr-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangePlayerStatus(p.id, isActive ? 'absent' : 'active')
                         }
-                        className={`text-xs font-bold px-2 py-1 rounded-lg border focus:outline-none ${
+                        className={`text-xs font-bold px-2.5 py-1 rounded-lg border transition cursor-pointer ${
                           isDark
                             ? isActive
-                              ? 'bg-gray-900 text-green-400 border-green-600'
-                              : 'bg-gray-900 text-gray-400 border-gray-600'
+                              ? 'bg-gray-900 text-green-400 border-green-600 hover:bg-green-900/30'
+                              : 'bg-gray-900 text-gray-400 border-gray-600 hover:bg-gray-700'
                             : isActive
-                              ? 'bg-green-50 text-green-700 border-green-200'
-                              : 'bg-gray-100 text-gray-600 border-gray-300'
+                              ? 'bg-green-50 text-green-700 border-green-200 hover:bg-green-100'
+                              : 'bg-gray-100 text-gray-600 border-gray-300 hover:bg-gray-200'
                         }`}
                       >
-                        <option value="active">🟢 在場</option>
-                        <option value="absent">⚪ 不在場</option>
-                      </select>
+                        {isActive ? '🟢 在場' : '⚪ 離場'}
+                      </button>
                     </td>
                   </tr>
                 );
