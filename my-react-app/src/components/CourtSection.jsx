@@ -1,3 +1,48 @@
+import { useEffect, useState } from 'react';
+
+// 上下翻牌 / 滾動切換名字元件
+function RollingName({ name, className = '' }) {
+  const [displayName, setDisplayName] = useState(name);
+  const [phase, setPhase] = useState('idle'); // 'idle' | 'out' | 'in'
+
+  useEffect(() => {
+    if (name === displayName) return;
+
+    // 1. 舊名字往上滑出並淡出
+    setPhase('out');
+
+    const outTimer = setTimeout(() => {
+      // 2. 換成新名字，先瞬移到下方準備
+      setDisplayName(name);
+      setPhase('in');
+
+      // 3. 下一幀開始滑回原位並淡入
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setPhase('idle');
+        });
+      });
+    }, 160);
+
+    return () => clearTimeout(outTimer);
+  }, [name, displayName]);
+
+  const animClass =
+    phase === 'out'
+      ? '-translate-y-full opacity-0 transition-all duration-150 ease-in'
+      : phase === 'in'
+        ? 'translate-y-full opacity-0 transition-none'
+        : 'translate-y-0 opacity-100 transition-all duration-250 ease-out';
+
+  return (
+    <span className="inline-block overflow-hidden align-bottom max-w-full">
+      <span className={`inline-block transform ${animClass} ${className}`}>
+        {displayName}
+      </span>
+    </span>
+  );
+}
+
 /**
  * 賽場主卡片元件
  * - 目前賽況（電競藍 vs 輝煌金黃雙欄名牌）
@@ -91,16 +136,17 @@ export default function CourtSection({
                     組合 A
                   </span>
                   <div className="w-full space-y-2.5">
-                    {currentMatch.teamA.map((pid) => (
+                    {currentMatch.teamA.map((pid, idx) => (
                       <button
-                        key={pid}
+                        key={`current-A-${idx}`}
                         type="button"
                         onClick={() => onOpenSwapModal(pid)}
                         className="w-full py-3 px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white border border-blue-500 shadow-sm flex items-center justify-center transition-colors duration-150"
                       >
-                        <span className="text-base sm:text-lg font-extrabold tracking-wide truncate">
-                          {getName(pid)}
-                        </span>
+                        <RollingName
+                          name={getName(pid)}
+                          className="text-base sm:text-lg font-extrabold tracking-wide truncate"
+                        />
                       </button>
                     ))}
                   </div>
@@ -124,16 +170,17 @@ export default function CourtSection({
                     組合 B
                   </span>
                   <div className="w-full space-y-2.5">
-                    {currentMatch.teamB.map((pid) => (
+                    {currentMatch.teamB.map((pid, idx) => (
                       <button
-                        key={pid}
+                        key={`current-B-${idx}`}
                         type="button"
                         onClick={() => onOpenSwapModal(pid)}
                         className="w-full py-3 px-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 active:bg-yellow-500 text-gray-900 border border-yellow-300 shadow-sm flex items-center justify-center transition-colors duration-150"
                       >
-                        <span className="text-base sm:text-lg font-extrabold tracking-wide truncate">
-                          {getName(pid)}
-                        </span>
+                        <RollingName
+                          name={getName(pid)}
+                          className="text-base sm:text-lg font-extrabold tracking-wide truncate"
+                        />
                       </button>
                     ))}
                   </div>
@@ -256,18 +303,19 @@ export default function CourtSection({
                   預定 A 組
                 </span>
                 <div className="w-full space-y-1.5">
-                  {upcomingMatch.teamA.map((pid) => (
+                  {upcomingMatch.teamA.map((pid, idx) => (
                     <div
-                      key={pid}
+                      key={`upcoming-A-${idx}`}
                       className={`w-full py-2 px-2.5 rounded-lg text-center border ${
                         isDark
                           ? 'bg-gray-900 text-blue-300 border-blue-800'
                           : 'bg-blue-50 text-blue-900 border-blue-200'
                       }`}
                     >
-                      <span className="text-sm sm:text-base font-bold tracking-wide truncate block">
-                        {getName(pid)}
-                      </span>
+                      <RollingName
+                        name={getName(pid)}
+                        className="text-sm sm:text-base font-bold tracking-wide truncate block"
+                      />
                     </div>
                   ))}
                 </div>
@@ -291,18 +339,19 @@ export default function CourtSection({
                   預定 B 組
                 </span>
                 <div className="w-full space-y-1.5">
-                  {upcomingMatch.teamB.map((pid) => (
+                  {upcomingMatch.teamB.map((pid, idx) => (
                     <div
-                      key={pid}
+                      key={`upcoming-B-${idx}`}
                       className={`w-full py-2 px-2.5 rounded-lg text-center border ${
                         isDark
                           ? 'bg-gray-900 text-yellow-300 border-yellow-800'
                           : 'bg-yellow-50 text-yellow-900 border-yellow-200'
                       }`}
                     >
-                      <span className="text-sm sm:text-base font-bold tracking-wide truncate block">
-                        {getName(pid)}
-                      </span>
+                      <RollingName
+                        name={getName(pid)}
+                        className="text-sm sm:text-base font-bold tracking-wide truncate block"
+                      />
                     </div>
                   ))}
                 </div>
